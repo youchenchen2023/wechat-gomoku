@@ -119,10 +119,14 @@
     inputNickname: document.getElementById('input-nickname'),
     btnGameGomoku: document.getElementById('btn-game-gomoku'),
     btnGameXiangqi: document.getElementById('btn-game-xiangqi'),
+    btnGameCheckers: document.getElementById('btn-game-checkers'),
     gomokuRuleSection: document.getElementById('gomoku-rule-section'),
     xiangqiRuleNote: document.getElementById('xiangqi-rule-note'),
+    checkersRuleSection: document.getElementById('checkers-rule-section'),
     btnRuleRenju: document.getElementById('btn-rule-renju'),
     btnRuleFree: document.getElementById('btn-rule-free'),
+    btnCheckersClassic: document.getElementById('btn-checkers-classic'),
+    btnCheckersSuper: document.getElementById('btn-checkers-super'),
     btnCreateRoom: document.getElementById('btn-create-room'),
     joinForm: document.getElementById('join-form'),
     inputRoomId: document.getElementById('input-room-id'),
@@ -155,6 +159,7 @@
     boardFrame: document.getElementById('board-frame'),
     boardCanvas: document.getElementById('board-canvas'),
     xiangqiCanvas: document.getElementById('xiangqi-canvas'),
+    checkersCanvas: document.getElementById('checkers-canvas'),
     checkCallout: document.getElementById('check-callout'),
     waitingOverlay: document.getElementById('waiting-overlay'),
     waitingTitle: document.getElementById('waiting-title'),
@@ -239,10 +244,11 @@
     inviteRoomFromUrl: null,
     selectedGameType: 'gomoku',
     selectedRuleMode: 'renju',
+    selectedCheckersRule: 'classic',
     confirmMode: loadConfirmMode(),
     showNumbers: false,
     showForbidden: true,
-    showXiangqiHints: true,
+    showMoveHints: true,
     previewCoord: null,
 
     activeModalKind: null,
@@ -291,13 +297,47 @@
     },
   });
 
+  const checkersBoard = new global.CheckersBoard(el.checkersCanvas, {
+    onMove: ({ fromQ, fromR, toQ, toR }) => {
+      sendWS({ type: 'move', fromQ, fromR, toQ, toR });
+    },
+    onInvalidTap: (reason) => {
+      if (reason === 'NOT_YOUR_TURN') {
+        showToast('现在是对方回合，请稍候');
+      } else if (reason === 'ILLEGAL_TARGET') {
+        showToast('无法跳到该孔位，请选择高亮提示的位置');
+      }
+    },
+  });
+
+  function clearAllBoardSelections() {
+    state.previewCoord = null;
+    gomokuBoard.setPreview(null);
+    xiangqiBoard.clearSelection();
+    checkersBoard.clearSelection();
+  }
+
+  function getRoomGameType(room = state.room) {
+    if (!room) return 'gomoku';
+    if (room.gameType === 'xiangqi') return 'xiangqi';
+    if (room.gameType === 'checkers') return 'checkers';
+    return 'gomoku';
+  }
+
   function isXiangqiRoom(room = state.room) {
-    return Boolean(room && room.gameType === 'xiangqi');
+    return getRoomGameType(room) === 'xiangqi';
+  }
+
+  function isCheckersRoom(room = state.room) {
+    return getRoomGameType(room) === 'checkers';
   }
 
   function resizeActiveBoard() {
-    if (isXiangqiRoom()) {
+    const gt = getRoomGameType();
+    if (gt === 'xiangqi') {
       xiangqiBoard.resize();
+    } else if (gt === 'checkers') {
+      checkersBoard.resize();
     } else {
       gomokuBoard.resize();
     }
@@ -328,10 +368,11 @@
     }
 
     if (roomId) {
-      const titleGame = isXiangqiRoom() ? '中国象棋' : '五子棋';
+      const gt = getRoomGameType();
+      const titleGame = gt === 'xiangqi' ? '中国象棋' : gt === 'checkers' ? '中国跳棋' : '五子棋';
       document.title = `房号 ${roomId} · 木韵${titleGame}（点开直接对弈）`;
     } else {
-      document.title = '木韵棋社 · 五子棋 & 中国象棋微信联机';
+      document.title = '木韵棋社 · 五子棋 · 象棋 · 跳棋微信联机';
     }
   }
 
@@ -339,6 +380,10 @@
     const link = getInviteUrl(roomId);
     if (isXiangqiRoom()) {
       return `来杀一盘中国象棋！点开链接直接进房对弈：\n${link}\n房间号：${roomId}`;
+    }
+    if (isCheckersRoom()) {
+      const cRule = state.room && state.room.ruleMode === 'super' ? '超级远跳' : '经典标准跳';
+      return `来玩一局中国跳棋（${cRule}）！点开链接直接进房：\n${link}\n房间号：${roomId}`;
     }
     const modeLabel =
       state.room && state.room.ruleMode === 'free' ? '休闲无禁手' : '正规赛事（有禁手）';
@@ -502,9 +547,7 @@
         state.playerId = msg.playerId;
         state.playerToken = msg.playerToken;
         state.room = msg.state;
-        state.previewCoord = null;
-        gomokuBoard.setPreview(null);
-        xiangqiBoard.clearSelection();
+        clearAllBoardSelections();
 
         saveToken(msg.roomId, msg.playerToken);
         updateBrowserUrl(msg.roomId);
@@ -550,6 +593,7 @@
     if (!event) return;
     const self = room.players.find((p) => p.isSelf);
     const xiangqiMode = isXiangqiRoom(room);
+    const checkersMode = isCheckersRoom(room);
 
     switch (event.kind) {
       case 'player_joined':
@@ -573,9 +617,7 @@
 
       case 'opponent_left':
         closeGenericModal();
-        state.previewCoord = null;
-        gomokuBoard.setPreview(null);
-        xiangqiBoard.clearSelection();
+        clearAllBoardSelections();
         sound.playNotice();
         showToast(`「${event.nickname}」已退出房间`);
         break;
@@ -588,6 +630,11 @@
           flashCheckCallout();
         } else if (xiangqiMode && event.captured) {
           sound.playCapture();
+        } else if (checkersMode) {
+          sound.playHop(event.hopCount || 1);
+          if (event.hopCount >= 2) {
+            showToast(`漂亮！${event.hopCount} 连跳！`, 1800);
+          }
         } else {
           sound.playStone(event.byPlayerId === state.playerId);
         }
@@ -615,9 +662,7 @@
         break;
 
       case 'game_over': {
-        state.previewCoord = null;
-        gomokuBoard.setPreview(null);
-        xiangqiBoard.clearSelection();
+        clearAllBoardSelections();
         closeGenericModal();
         const didWin = self && event.winner === self.color;
         sound.playWin(didWin || event.winner === 0);
@@ -627,6 +672,8 @@
           showToast(didWin ? '绝杀获胜！精彩对局！' : `「${event.winnerNickname}」绝杀获胜`);
         } else if (event.winReason === 'stalemate') {
           showToast(didWin ? '困毙对手获胜！' : `「${event.winnerNickname}」困毙获胜`);
+        } else if (event.winReason === 'camp_filled') {
+          showToast(didWin ? '🎉 10 颗弹珠率先全部归位获胜！' : `「${event.winnerNickname}」率先全员归位获胜`);
         } else {
           showToast(didWin ? '恭喜你，五子连珠获胜！' : `「${event.winnerNickname}」五子连珠获胜`);
         }
@@ -634,9 +681,7 @@
       }
 
       case 'resigned': {
-        state.previewCoord = null;
-        gomokuBoard.setPreview(null);
-        xiangqiBoard.clearSelection();
+        clearAllBoardSelections();
         closeGenericModal();
         const didWin = self && event.winner === self.color;
         sound.playWin(didWin);
@@ -656,7 +701,7 @@
 
       case 'draw_accepted':
         closeGenericModal();
-        xiangqiBoard.clearSelection();
+        clearAllBoardSelections();
         sound.playWin(true);
         showToast('双方协议和棋！');
         break;
@@ -673,9 +718,7 @@
         break;
 
       case 'undo_accepted':
-        state.previewCoord = null;
-        gomokuBoard.setPreview(null);
-        xiangqiBoard.clearSelection();
+        clearAllBoardSelections();
         closeGenericModal();
         sound.playNotice();
         showToast(`悔棋成功，已撤回 ${event.steps} 步`);
@@ -693,15 +736,15 @@
         break;
 
       case 'rematch_started':
-        state.previewCoord = null;
-        gomokuBoard.setPreview(null);
-        xiangqiBoard.clearSelection();
+        clearAllBoardSelections();
         closeGenericModal();
         sound.playNotice();
         showToast(
           xiangqiMode
             ? `第 ${event.round} 局开始！双方已互换红黑先后手`
-            : `第 ${event.round} 局开始！双方已互换黑白先后手`
+            : checkersMode
+              ? `第 ${event.round} 局开始！双方已互换红蓝先后手`
+              : `第 ${event.round} 局开始！双方已互换黑白先后手`
         );
         break;
 
@@ -734,9 +777,7 @@
     state.playerId = null;
     state.playerToken = null;
     state.room = null;
-    state.previewCoord = null;
-    gomokuBoard.setPreview(null);
-    xiangqiBoard.clearSelection();
+    clearAllBoardSelections();
     closeGenericModal();
     closeInviteModal();
     updateBrowserUrl(null);
@@ -770,10 +811,13 @@
     );
   }
 
-  function renderStoneBadge(badgeEl, xiangqiMode, color) {
-    if (xiangqiMode) {
+  function renderStoneBadge(badgeEl, gameType, color) {
+    if (gameType === 'xiangqi') {
       badgeEl.className = `stone-badge ${color === 1 ? 'xiangqi-red' : 'xiangqi-black'}`;
       badgeEl.textContent = color === 1 ? '帅' : '将';
+    } else if (gameType === 'checkers') {
+      badgeEl.className = `stone-badge ${color === 1 ? 'marble-red' : 'marble-blue'}`;
+      badgeEl.textContent = '';
     } else {
       badgeEl.className = `stone-badge ${color === 1 ? 'black' : 'white'}`;
       badgeEl.textContent = '';
@@ -784,37 +828,51 @@
     const room = state.room;
     if (!room) return;
 
-    const xiangqiMode = isXiangqiRoom(room);
-    const isRenju = !xiangqiMode && room.ruleMode !== 'free';
+    const gameType = getRoomGameType(room);
+    const xiangqiMode = gameType === 'xiangqi';
+    const checkersMode = gameType === 'checkers';
+    const gomokuMode = gameType === 'gomoku';
+    const isRenju = gomokuMode && room.ruleMode !== 'free';
     const { self, opponent } = getPlayers();
     const myTurn = isMyTurn();
 
     // Switch visible canvas & board frame mode
     el.boardFrame.classList.toggle('xiangqi-frame', xiangqiMode);
-    el.boardCanvas.classList.toggle('hidden', xiangqiMode);
+    el.boardCanvas.classList.toggle('hidden', !gomokuMode);
     el.xiangqiCanvas.classList.toggle('hidden', !xiangqiMode);
+    el.checkersCanvas.classList.toggle('hidden', !checkersMode);
 
     // Header
     el.headerRoomCode.textContent = formatRoomCode(room.roomId);
     el.waitingRoomCode.textContent = formatRoomCode(room.roomId);
-    el.waitingTitle.textContent = xiangqiMode ? '等待好友加入象棋房' : '等待好友加入五子棋房';
+    el.waitingTitle.textContent = xiangqiMode
+      ? '等待好友加入象棋房'
+      : checkersMode
+        ? '等待好友加入跳棋房'
+        : '等待好友加入五子棋房';
 
     el.btnToggleForbidden.classList.toggle('hidden', !isRenju);
     el.btnToggleForbidden.classList.toggle('active', state.showForbidden);
-    el.btnToggleHints.classList.toggle('hidden', !xiangqiMode);
-    el.btnToggleHints.classList.toggle('active', state.showXiangqiHints);
-    el.btnToggleNumbers.classList.toggle('hidden', xiangqiMode);
+    el.btnToggleHints.classList.toggle('hidden', gomokuMode);
+    el.btnToggleHints.classList.toggle('active', state.showMoveHints);
+    el.btnToggleNumbers.classList.toggle('hidden', !gomokuMode);
     el.btnToggleNumbers.classList.toggle('active', state.showNumbers);
 
     // Waiting overlay
     el.waitingOverlay.classList.toggle('hidden', room.status !== 'waiting');
 
+    const campProgress = room.campProgress || { 1: 0, 2: 0 };
+
     // Self card
     if (self) {
       el.selfName.textContent = self.nickname;
-      renderStoneBadge(el.selfStone, xiangqiMode, self.color);
+      renderStoneBadge(el.selfStone, gameType, self.color);
       if (xiangqiMode) {
         el.selfRole.textContent = `${self.color === 1 ? '红方 · 先手' : '黑方 · 后手'} · 第 ${room.round} 局 · 中国象棋`;
+      } else if (checkersMode) {
+        const modeTag = room.ruleMode === 'super' ? '超级远跳' : '经典跳棋';
+        const done = campProgress[self.color] || 0;
+        el.selfRole.textContent = `${self.color === 1 ? '红方 · 先手' : '蓝方 · 后手'} · 归位 ${done}/10 · ${modeTag}`;
       } else {
         const ruleShort = isRenju ? '赛事禁手' : '无禁手';
         el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
@@ -831,14 +889,15 @@
     // Opponent card
     if (opponent) {
       el.opponentName.textContent = opponent.nickname;
-      renderStoneBadge(el.opponentStone, xiangqiMode, opponent.color);
-      el.opponentRole.textContent = xiangqiMode
-        ? opponent.color === 1
-          ? '红方 · 先手'
-          : '黑方 · 后手'
-        : opponent.color === 1
-          ? '黑棋 · 先手'
-          : '白棋 · 后手';
+      renderStoneBadge(el.opponentStone, gameType, opponent.color);
+      if (xiangqiMode) {
+        el.opponentRole.textContent = opponent.color === 1 ? '红方 · 先手' : '黑方 · 后手';
+      } else if (checkersMode) {
+        const done = campProgress[opponent.color] || 0;
+        el.opponentRole.textContent = `${opponent.color === 1 ? '红方 · 先手' : '蓝方 · 后手'} · 归位 ${done}/10`;
+      } else {
+        el.opponentRole.textContent = opponent.color === 1 ? '黑棋 · 先手' : '白棋 · 后手';
+      }
       el.opponentScore.textContent = String(opponent.score);
       el.opponentOnlineTag.classList.toggle('hidden', opponent.connected);
       el.opponentCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === opponent.color);
@@ -853,14 +912,18 @@
     } else {
       const oppColor = self && self.color === 1 ? 2 : 1;
       el.opponentName.textContent = '等待好友加入...';
-      renderStoneBadge(el.opponentStone, xiangqiMode, oppColor);
+      renderStoneBadge(el.opponentStone, gameType, oppColor);
       el.opponentRole.textContent = xiangqiMode
         ? oppColor === 2
           ? '黑方 · 后手'
           : '红方 · 先手'
-        : oppColor === 2
-          ? '白棋 · 后手'
-          : '黑棋 · 先手';
+        : checkersMode
+          ? oppColor === 2
+            ? '蓝方 · 后手'
+            : '红方 · 先手'
+          : oppColor === 2
+            ? '白棋 · 后手'
+            : '黑棋 · 先手';
       el.opponentScore.textContent = '0';
       el.opponentOnlineTag.classList.add('hidden');
       el.opponentCheckTag.classList.add('hidden');
@@ -870,13 +933,24 @@
 
     // Active Board update
     if (xiangqiMode) {
-      xiangqiBoard.setShowHints(state.showXiangqiHints);
+      xiangqiBoard.setShowHints(state.showMoveHints);
       xiangqiBoard.setState({
         board: room.board,
         lastMove: room.lastMove,
         legalMoves: room.legalMoves,
         inCheck: room.inCheck,
         turn: room.turn,
+        selfColor: self ? self.color : 1,
+        interactive: myTurn,
+      });
+      el.confirmMoveBar.classList.add('hidden');
+      el.swapBar.classList.add('hidden');
+    } else if (checkersMode) {
+      checkersBoard.setShowHints(state.showMoveHints);
+      checkersBoard.setState({
+        board: room.board,
+        lastMove: room.lastMove,
+        legalMoves: room.legalMoves,
         selfColor: self ? self.color : 1,
         interactive: myTurn,
       });
@@ -965,7 +1039,11 @@
           onConfirm: () => sendWS({ type: 'respond_draw', accept: true }),
         });
       } else if (req.type === 'rematch' && state.activeModalKind !== 'rematch_incoming') {
-        const swapDesc = xiangqiMode ? '双方将自动互换红黑先后手' : '双方将自动互换黑白先后手';
+        const swapDesc = xiangqiMode
+          ? '双方将自动互换红黑先后手'
+          : checkersMode
+            ? '双方将自动互换红蓝先后手'
+            : '双方将自动互换黑白先后手';
         openGenericModal({
           kind: 'rematch_incoming',
           title: '再来一局邀请',
@@ -991,6 +1069,7 @@
         five: '五子连珠',
         checkmate: '绝杀',
         stalemate: '困毙',
+        camp_filled: '10 颗棋子全部归位',
         resign: '对方认输',
         draw: '棋盘已满和棋',
         draw_agreed: '双方协议和棋',
@@ -1034,7 +1113,7 @@
     );
 
     const canDraw = Boolean(
-      xiangqiMode &&
+      !gomokuMode &&
       room.status === 'playing' &&
       opponent &&
       opponent.connected &&
@@ -1053,13 +1132,13 @@
           : isInboundReq && req.type === 'rematch'
             ? '同意再战'
             : '再来一局';
-      el.btnConfirmMode.classList.toggle('hidden', xiangqiMode);
+      el.btnConfirmMode.classList.toggle('hidden', !gomokuMode);
     } else {
       el.btnUndo.classList.remove('hidden');
       el.btnResign.classList.remove('hidden');
       el.btnRematch.classList.add('hidden');
-      el.btnDraw.classList.toggle('hidden', !xiangqiMode);
-      el.btnConfirmMode.classList.toggle('hidden', xiangqiMode);
+      el.btnDraw.classList.toggle('hidden', gomokuMode);
+      el.btnConfirmMode.classList.toggle('hidden', !gomokuMode);
 
       if (isOutboundReq && req.type === 'undo') {
         el.btnUndo.disabled = false;
@@ -1217,19 +1296,27 @@
   });
 
   function setGameType(type) {
-    state.selectedGameType = type === 'xiangqi' ? 'xiangqi' : 'gomoku';
-    const isXiangqi = state.selectedGameType === 'xiangqi';
+    state.selectedGameType =
+      type === 'xiangqi' ? 'xiangqi' : type === 'checkers' ? 'checkers' : 'gomoku';
+    const gt = state.selectedGameType;
 
-    el.btnGameGomoku.classList.toggle('active', !isXiangqi);
-    el.btnGameGomoku.setAttribute('aria-selected', String(!isXiangqi));
-    el.btnGameXiangqi.classList.toggle('active', isXiangqi);
-    el.btnGameXiangqi.setAttribute('aria-selected', String(isXiangqi));
+    el.btnGameGomoku.classList.toggle('active', gt === 'gomoku');
+    el.btnGameGomoku.setAttribute('aria-selected', String(gt === 'gomoku'));
+    el.btnGameXiangqi.classList.toggle('active', gt === 'xiangqi');
+    el.btnGameXiangqi.setAttribute('aria-selected', String(gt === 'xiangqi'));
+    el.btnGameCheckers.classList.toggle('active', gt === 'checkers');
+    el.btnGameCheckers.setAttribute('aria-selected', String(gt === 'checkers'));
 
-    el.gomokuRuleSection.classList.toggle('hidden', isXiangqi);
-    el.xiangqiRuleNote.classList.toggle('hidden', !isXiangqi);
-    el.btnCreateRoom.textContent = isXiangqi
-      ? '创建象棋房间 · 邀好友'
-      : '创建五子棋房间 · 邀好友';
+    el.gomokuRuleSection.classList.toggle('hidden', gt !== 'gomoku');
+    el.xiangqiRuleNote.classList.toggle('hidden', gt !== 'xiangqi');
+    el.checkersRuleSection.classList.toggle('hidden', gt !== 'checkers');
+
+    el.btnCreateRoom.textContent =
+      gt === 'xiangqi'
+        ? '创建象棋房间 · 邀好友'
+        : gt === 'checkers'
+          ? '创建跳棋房间 · 邀好友'
+          : '创建五子棋房间 · 邀好友';
   }
 
   function setRuleMode(mode) {
@@ -1241,19 +1328,35 @@
     el.btnRuleFree.setAttribute('aria-checked', String(!isRenju));
   }
 
+  function setCheckersRule(mode) {
+    state.selectedCheckersRule = mode === 'super' ? 'super' : 'classic';
+    const isClassic = state.selectedCheckersRule === 'classic';
+    el.btnCheckersClassic.classList.toggle('active', isClassic);
+    el.btnCheckersClassic.setAttribute('aria-checked', String(isClassic));
+    el.btnCheckersSuper.classList.toggle('active', !isClassic);
+    el.btnCheckersSuper.setAttribute('aria-checked', String(!isClassic));
+  }
+
   el.btnGameGomoku.addEventListener('click', () => setGameType('gomoku'));
   el.btnGameXiangqi.addEventListener('click', () => setGameType('xiangqi'));
+  el.btnGameCheckers.addEventListener('click', () => setGameType('checkers'));
   el.btnRuleRenju.addEventListener('click', () => setRuleMode('renju'));
   el.btnRuleFree.addEventListener('click', () => setRuleMode('free'));
+  el.btnCheckersClassic.addEventListener('click', () => setCheckersRule('classic'));
+  el.btnCheckersSuper.addEventListener('click', () => setCheckersRule('super'));
 
   el.btnCreateRoom.addEventListener('click', () => {
     const nickname = el.inputNickname.value.trim();
     saveNickname(nickname);
+    const ruleMode =
+      state.selectedGameType === 'checkers'
+        ? state.selectedCheckersRule
+        : state.selectedRuleMode;
     sendWS({
       type: 'create_room',
       nickname,
       gameType: state.selectedGameType,
-      ruleMode: state.selectedRuleMode,
+      ruleMode,
     });
   });
 
@@ -1329,10 +1432,11 @@
   });
 
   el.btnToggleHints.addEventListener('click', () => {
-    state.showXiangqiHints = !state.showXiangqiHints;
-    xiangqiBoard.setShowHints(state.showXiangqiHints);
+    state.showMoveHints = !state.showMoveHints;
+    xiangqiBoard.setShowHints(state.showMoveHints);
+    checkersBoard.setShowHints(state.showMoveHints);
     renderRoom();
-    showToast(state.showXiangqiHints ? '已开启象棋可走位置提示' : '已关闭落点提示（仍严格校验规则）');
+    showToast(state.showMoveHints ? '已开启可走位置提示' : '已关闭落点提示（仍严格校验规则）');
   });
 
   el.btnToggleNumbers.addEventListener('click', () => {
@@ -1511,6 +1615,11 @@
       if (info && info.exists) {
         if (info.gameType === 'xiangqi') {
           el.inviteEntryBadge.textContent = '好友邀请你下中国象棋';
+        } else if (info.gameType === 'checkers') {
+          el.inviteEntryBadge.textContent =
+            info.ruleMode === 'super'
+              ? '好友邀请你下中国跳棋（超级远跳）'
+              : '好友邀请你下中国跳棋（经典标准跳）';
         } else {
           el.inviteEntryBadge.textContent =
             info.ruleMode === 'free' ? '好友邀请你下五子棋（无禁手）' : '好友邀请你下五子棋（正规赛事）';

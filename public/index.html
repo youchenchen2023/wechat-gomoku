@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f5efe4" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <meta property="og:title" content="木韵棋社 · 五子棋 & 中国象棋微信联机" />
-  <meta property="og:description" content="点开即玩，无需下载！支持正规赛事五子棋（有禁手）与中国象棋实时好友联机对弈。" />
+  <meta property="og:title" content="木韵棋社 · 五子棋 · 象棋 · 跳棋微信联机" />
+  <meta property="og:description" content="点开即玩，无需下载！支持正规赛事五子棋、中国象棋与中国跳棋实时好友联机。" />
   <meta property="og:type" content="website" />
-  <title>木韵棋社 · 五子棋 & 中国象棋微信联机</title>
+  <title>木韵棋社 · 五子棋 · 象棋 · 跳棋微信联机</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -24,7 +24,7 @@
         <header class="brand-header">
           <img src="/icon.svg" alt="木韵棋社" class="brand-logo" width="64" height="64" />
           <h1 class="brand-title">木韵棋社</h1>
-          <p class="brand-subtitle">五子棋 · 中国象棋 · 微信好友实时联机</p>
+          <p class="brand-subtitle">五子棋 · 象棋 · 跳棋 · 微信好友实时联机</p>
         </header>
 
         <!-- Direct invite banner when opened via ?room=XXXXXX -->
@@ -68,7 +68,7 @@
                 <span class="game-tab-icon gomoku-icon"></span>
                 <span class="game-tab-info">
                   <span class="game-tab-title">五子棋</span>
-                  <span class="game-tab-sub">15×15 标准盘</span>
+                  <span class="game-tab-sub">15×15 标准</span>
                 </span>
               </button>
               <button
@@ -81,7 +81,20 @@
                 <span class="game-tab-icon xiangqi-icon">帅</span>
                 <span class="game-tab-info">
                   <span class="game-tab-title">中国象棋</span>
-                  <span class="game-tab-sub">楚河汉界 · 完整规则</span>
+                  <span class="game-tab-sub">楚河汉界</span>
+                </span>
+              </button>
+              <button
+                id="btn-game-checkers"
+                class="game-tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+              >
+                <span class="game-tab-icon checkers-icon">★</span>
+                <span class="game-tab-info">
+                  <span class="game-tab-title">中国跳棋</span>
+                  <span class="game-tab-sub">六角星连跳</span>
                 </span>
               </button>
             </div>
@@ -117,6 +130,31 @@
           <!-- Xiangqi rule summary -->
           <div id="xiangqi-rule-note" class="xiangqi-note hidden">
             红先黑后，自动翻转己方视角；严格校验蹩马腿、塞象眼、老将不对面与应将/绝杀/困毙，支持可走落点提示与求和。
+          </div>
+
+          <!-- Checkers rule selector -->
+          <div id="checkers-rule-section" class="rule-section hidden">
+            <span class="field-label">跳棋规则</span>
+            <div class="rule-segmented" role="radiogroup" aria-label="跳棋规则">
+              <button
+                id="btn-checkers-classic"
+                class="rule-option active"
+                type="button"
+                aria-checked="true"
+              >
+                <span class="rule-option-title">经典标准跳</span>
+                <span class="rule-option-sub">邻格一步 · 相邻连续跨跳</span>
+              </button>
+              <button
+                id="btn-checkers-super"
+                class="rule-option"
+                type="button"
+                aria-checked="false"
+              >
+                <span class="rule-option-title">超级远跳</span>
+                <span class="rule-option-sub">支持隔空对称长距连跳</span>
+              </button>
+            </div>
           </div>
 
           <button id="btn-create-room" class="btn btn-primary btn-lg btn-block" type="button">
@@ -224,6 +262,7 @@
         <div id="board-frame" class="board-frame">
           <canvas id="board-canvas" aria-label="五子棋棋盘"></canvas>
           <canvas id="xiangqi-canvas" class="hidden" aria-label="中国象棋棋盘"></canvas>
+          <canvas id="checkers-canvas" class="hidden" aria-label="中国跳棋棋盘"></canvas>
 
           <!-- Dramatic transient Check Stamp for Chinese Chess -->
           <div id="check-callout" class="check-callout hidden" aria-hidden="true">将 军 ！</div>
@@ -416,6 +455,7 @@
   <script src="/sound.js"></script>
   <script src="/board.js"></script>
   <script src="/xiangqi-board.js"></script>
+  <script src="/checkers-board.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

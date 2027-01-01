@@ -20,16 +20,20 @@ const {
   oppositeColor,
 } = require('./game');
 const xiangqi = require('./xiangqi');
+const checkers = require('./checkers');
 
 const GAME_GOMOKU = 'gomoku';
 const GAME_XIANGQI = 'xiangqi';
+const GAME_CHECKERS = 'checkers';
 
 const MAX_NICKNAME_LEN = 12;
 const ROOM_IDLE_DISCONNECTED_MS = 30 * 60 * 1000;
 const ROOM_IDLE_MAX_MS = 4 * 60 * 60 * 1000;
 
 function normalizeGameType(raw) {
-  return raw === GAME_XIANGQI ? GAME_XIANGQI : GAME_GOMOKU;
+  if (raw === GAME_XIANGQI) return GAME_XIANGQI;
+  if (raw === GAME_CHECKERS) return GAME_CHECKERS;
+  return GAME_GOMOKU;
 }
 
 function sanitizeNickname(raw, fallback) {
@@ -90,15 +94,21 @@ class RoomManager {
   }
 
   _resetBoardForRound(room) {
-    room.board =
-      room.gameType === GAME_XIANGQI ? xiangqi.createInitialBoard() : createEmptyBoard();
+    if (room.gameType === GAME_XIANGQI) {
+      room.board = xiangqi.createInitialBoard();
+    } else if (room.gameType === GAME_CHECKERS) {
+      room.board = checkers.createInitialBoard();
+    } else {
+      room.board = createEmptyBoard();
+    }
     room.moves = [];
-    room.turn = 1; // 1 = Black (Gomoku) or Red (Xiangqi)
+    room.turn = 1; // 1 = Black (Gomoku) or Red (Xiangqi / Checkers)
     room.phase = 'normal';
     room.swapResolved = false;
     room.swappedThisRound = false;
     room.inCheck = false;
     room.legalMoves = {};
+    room.campProgress = { 1: 0, 2: 0 };
     room.winner = null;
     room.winReason = null;
     room.winningLine = null;
@@ -115,6 +125,17 @@ class RoomManager {
       } else {
         room.legalMoves = {};
       }
+      return;
+    }
+
+    if (room.gameType === GAME_CHECKERS) {
+      room.forbiddenPoints = [];
+      room.inCheck = false;
+      room.campProgress = checkers.getCampProgress(room.board);
+      room.legalMoves =
+        room.status === 'playing'
+          ? checkers.getAllLegalMovesMap(room.board, room.turn, room.ruleMode)
+          : {};
       return;
     }
 
@@ -168,6 +189,10 @@ class RoomManager {
     if (room.gameType === GAME_XIANGQI) {
       base.board = room.board;
       base.legalMoves = room.legalMoves;
+    } else if (room.gameType === GAME_CHECKERS) {
+      base.board = room.board;
+      base.legalMoves = room.legalMoves;
+      base.campProgress = room.campProgress;
     }
 
     return base;
@@ -249,19 +274,34 @@ class RoomManager {
     const roomId = this._generateRoomId();
     const token = this._generateToken();
     const gameType = normalizeGameType(payload.gameType);
-    const ruleMode = gameType === GAME_XIANGQI ? 'standard' : normalizeRuleMode(payload.ruleMode);
-    const defaultName = gameType === GAME_XIANGQI ? '红方棋手' : '棋手一号';
+    let ruleMode;
+    if (gameType === GAME_XIANGQI) {
+      ruleMode = 'standard';
+    } else if (gameType === GAME_CHECKERS) {
+      ruleMode = checkers.normalizeCheckersRule(payload.ruleMode);
+    } else {
+      ruleMode = normalizeRuleMode(payload.ruleMode);
+    }
+    const defaultName =
+      gameType === GAME_XIANGQI || gameType === GAME_CHECKERS ? '红方棋手' : '棋手一号';
     const nickname = sanitizeNickname(payload.nickname, defaultName);
 
     const player = {
       id: 'p1',
       token,
       nickname,
-      color: 1, // Gomoku Black or Xiangqi Red
+      color: 1, // Gomoku Black, Xiangqi Red, Checkers Red
       score: 0,
       connected: true,
       ws,
     };
+
+    const initialBoard =
+      gameType === GAME_XIANGQI
+        ? xiangqi.createInitialBoard()
+        : gameType === GAME_CHECKERS
+          ? checkers.createInitialBoard()
+          : createEmptyBoard();
 
     const room = {
       id: roomId,
@@ -272,11 +312,12 @@ class RoomManager {
       phase: 'normal',
       swapResolved: false,
       swappedThisRound: false,
-      board: gameType === GAME_XIANGQI ? xiangqi.createInitialBoard() : createEmptyBoard(),
+      board: initialBoard,
       moves: [],
       turn: 1,
       inCheck: false,
       legalMoves: {},
+      campProgress: { 1: 0, 2: 0 },
       forbiddenPoints: [],
       winner: null,
       winReason: null,
@@ -358,9 +399,13 @@ class RoomManager {
         ? newColor === 2
           ? '黑方棋手'
           : '红方棋手'
-        : newColor === WHITE
-          ? '棋手二号'
-          : '棋手一号';
+        : room.gameType === GAME_CHECKERS
+          ? newColor === 2
+            ? '蓝方棋手'
+            : '红方棋手'
+          : newColor === WHITE
+            ? '棋手二号'
+            : '棋手一号';
     const nickname = sanitizeNickname(payload.nickname, defaultName);
     const newToken = this._generateToken();
 
@@ -478,7 +523,74 @@ class RoomManager {
       return;
     }
 
+    if (room.gameType === GAME_CHECKERS) {
+      this._placeCheckersMove(ws, room, player, payload);
+      return;
+    }
+
     this._placeGomokuMove(ws, room, player, payload);
+  }
+
+  _placeCheckersMove(ws, room, player, payload) {
+    const fromQ = Number(payload.fromQ);
+    const fromR = Number(payload.fromR);
+    const toQ = Number(payload.toQ);
+    const toR = Number(payload.toR);
+
+    const res = checkers.applyMove(
+      room.board,
+      fromQ,
+      fromR,
+      toQ,
+      toR,
+      player.color,
+      room.ruleMode
+    );
+    if (!res.ok) {
+      this._sendError(ws, res.code, res.message);
+      return;
+    }
+
+    const move = {
+      fromQ,
+      fromR,
+      toQ,
+      toR,
+      path: res.path,
+      isJump: res.isJump,
+      hopCount: res.hopCount,
+      color: player.color,
+      moveNumber: room.moves.length + 1,
+    };
+    room.moves.push(move);
+    room.campProgress = res.campProgress;
+
+    if (res.outcome) {
+      room.status = 'finished';
+      room.winner = res.outcome.winner;
+      room.winReason = res.outcome.winReason;
+      room.winningLine = null;
+      player.score += 1;
+
+      this._broadcastRoom(room, {
+        kind: 'game_over',
+        move,
+        winner: player.color,
+        winnerNickname: player.nickname,
+        winReason: res.outcome.winReason,
+        hopCount: res.hopCount,
+      });
+      return;
+    }
+
+    room.turn = oppositeColor(player.color);
+    this._broadcastRoom(room, {
+      kind: 'move',
+      move,
+      byPlayerId: player.id,
+      hopCount: res.hopCount,
+      isJump: res.isJump,
+    });
   }
 
   _placeXiangqiMove(ws, room, player, payload) {
@@ -746,6 +858,8 @@ class RoomManager {
 
       if (room.gameType === GAME_XIANGQI) {
         room.board = xiangqi.rebuildBoard(room.moves);
+      } else if (room.gameType === GAME_CHECKERS) {
+        room.board = checkers.rebuildBoard(room.moves);
       } else {
         room.board = rebuildBoard(room.moves);
         if (room.ruleMode === RULE_RENJU && room.moves.length < 3) {
@@ -1064,6 +1178,7 @@ module.exports = {
   RoomManager,
   GAME_GOMOKU,
   GAME_XIANGQI,
+  GAME_CHECKERS,
   normalizeGameType,
   sanitizeNickname,
   normalizeRoomId,

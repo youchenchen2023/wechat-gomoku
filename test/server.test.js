@@ -412,3 +412,74 @@ test('Xiangqi multiplayer lifecycle: create, join, moves, undo, draw agreement, 
     await app.close();
   }
 });
+
+test('Chinese Checkers multiplayer lifecycle: create, join, jump move, undo, rematch swaps Red/Blue', async () => {
+  const app = createApp({ heartbeatMs: 0, cleanupIntervalMs: 0 });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+  let c1;
+  let c2;
+
+  try {
+    c1 = await createTestClient(wsUrl);
+    c2 = await createTestClient(wsUrl);
+
+    c1.send({ type: 'create_room', nickname: '红珠', gameType: 'checkers', ruleMode: 'classic' });
+    const j1 = await c1.next((m) => m.type === 'joined');
+    assert.equal(j1.state.gameType, 'checkers');
+    assert.equal(j1.state.ruleMode, 'classic');
+    assert.equal(Object.keys(j1.state.board).length, 20);
+
+    const summaryRes = await fetch(`http://127.0.0.1:${port}/api/room/${j1.roomId}`);
+    const summary = await summaryRes.json();
+    assert.equal(summary.gameType, 'checkers');
+
+    c2.send({ type: 'join_room', roomId: j1.roomId, nickname: '蓝珠' });
+    const j2 = await c2.next((m) => m.type === 'joined');
+    assert.equal(j2.state.status, 'playing');
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
+
+    // Red jumps from back row (-3, 6) over (-3, 5) to (-3, 4)!
+    c1.send({ type: 'move', fromQ: -3, fromR: 6, toQ: -3, toR: 4 });
+    const m1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    assert.equal(m1.event.isJump, true);
+    assert.equal(m1.event.hopCount, 1);
+    assert.equal(m1.state.board['-3,4'], 1);
+    assert.equal(m1.state.board['-3,6'], undefined);
+
+    // Blue jumps from (3, -6) over (3, -5) to (3, -4)!
+    c2.send({ type: 'move', fromQ: 3, fromR: -6, toQ: 3, toR: -4 });
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    const m2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    assert.equal(m2.state.board['3,-4'], 2);
+
+    // Undo restores exact starting board
+    c1.send({ type: 'request_undo' });
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'undo_requested');
+    c2.send({ type: 'respond_undo', accept: true });
+    const afterUndo = await c1.next((m) => m.type === 'state' && m.event?.kind === 'undo_accepted');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'undo_accepted');
+    assert.equal(afterUndo.state.moves.length, 0);
+    assert.equal(afterUndo.state.board['-3,6'], 1);
+    assert.equal(afterUndo.state.board['3,-6'], 2);
+
+    // Resign & Rematch swaps Red (1) and Blue (2)
+    c1.send({ type: 'resign' });
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'resigned');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'resigned');
+
+    c1.send({ type: 'request_rematch' });
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'rematch_requested');
+    c2.send({ type: 'respond_rematch', accept: true });
+    const r2P1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'rematch_started');
+    assert.equal(r2P1.state.round, 2);
+    assert.equal(r2P1.state.players.find((p) => p.isSelf).color, 2); // swapped to Blue
+  } finally {
+    if (c1) await c1.close();
+    if (c2) await c2.close();
+    await app.close();
+  }
+});

@@ -173,6 +173,35 @@
       });
     }
 
+    // Crisp glass-marble hop sound for Chinese Checkers (ascending pitch for multi-hop chains!)
+    playHop(hopCount = 1) {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+
+      const count = Math.max(1, Math.min(6, hopCount));
+      const now = ctx.currentTime;
+      const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+
+      for (let i = 0; i < count; i++) {
+        const start = now + i * 0.13;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const base = scale[i % scale.length];
+        osc.frequency.setValueAtTime(base * 0.85, start);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.15, start + 0.06);
+
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.15, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.13);
+      }
+    }
+
     // Soft notification ping for undo/rematch/join
     playNotice() {
       const ctx = this._ensureContext();
