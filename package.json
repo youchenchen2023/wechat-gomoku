@@ -1,0 +1,13 @@
+{
+  "name": "wechat-gomoku",
+  "version": "1.0.0",
+  "description": "木韵五子棋 — 专为微信 H5 优化的实时好友联机五子棋",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  }
+}

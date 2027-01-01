@@ -1,0 +1,759 @@
+'use strict';
+
+const crypto = require('crypto');
+const {
+  BOARD_SIZE,
+  EMPTY,
+  BLACK,
+  WHITE,
+  createEmptyBoard,
+  isValidCoord,
+  checkWin,
+  isBoardFull,
+  getUndoSteps,
+  rebuildBoard,
+  oppositeColor,
+} = require('./game');
+
+const MAX_NICKNAME_LEN = 12;
+const ROOM_IDLE_DISCONNECTED_MS = 30 * 60 * 1000; // 30 min if nobody connected
+const ROOM_IDLE_MAX_MS = 4 * 60 * 60 * 1000;      // 4 hours max inactivity
+
+function sanitizeNickname(raw, fallback) {
+  if (typeof raw !== 'string') {
+    return fallback;
+  }
+  const cleaned = raw.replace(/[\r\n\t\u0000-\u001f]/g, '').trim().slice(0, MAX_NICKNAME_LEN);
+  return cleaned || fallback;
+}
+
+function normalizeRoomId(raw) {
+  if (typeof raw !== 'string' && typeof raw !== 'number') {
+    return '';
+  }
+  return String(raw).replace(/\D/g, '').slice(0, 6);
+}
+
+class RoomManager {
+  constructor(options = {}) {
+    this.rooms = new Map();
+    this.socketMap = new WeakMap();
+    this.cleanupIntervalMs = options.cleanupIntervalMs ?? 5 * 60 * 1000;
+
+    if (this.cleanupIntervalMs > 0) {
+      this._cleanupTimer = setInterval(() => {
+        this.cleanupExpiredRooms();
+      }, this.cleanupIntervalMs);
+      if (typeof this._cleanupTimer.unref === 'function') {
+        this._cleanupTimer.unref();
+      }
+    }
+  }
+
+  close() {
+    if (this._cleanupTimer) {
+      clearInterval(this._cleanupTimer);
+      this._cleanupTimer = null;
+    }
+  }
+
+  _generateRoomId() {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const num = crypto.randomInt(100000, 1000000);
+      const id = String(num);
+      if (!this.rooms.has(id)) {
+        return id;
+      }
+    }
+    // Fallback if somehow saturated
+    return String(Date.now()).slice(-6);
+  }
+
+  _generateToken() {
+    return crypto.randomBytes(16).toString('hex');
+  }
+
+  _sendError(ws, code, message) {
+    ws.sendJSON({ type: 'error', code, message });
+  }
+
+  _serializeRoom(room, viewerPlayerId) {
+    const players = room.players.map((p) => ({
+      id: p.id,
+      nickname: p.nickname,
+      color: p.color,
+      score: p.score,
+      connected: p.connected,
+      isSelf: p.id === viewerPlayerId,
+    }));
+
+    const lastMove = room.moves.length > 0 ? room.moves[room.moves.length - 1] : null;
+
+    return {
+      roomId: room.id,
+      round: room.round,
+      status: room.status,
+      boardSize: BOARD_SIZE,
+      turn: room.turn,
+      moves: room.moves,
+      lastMove,
+      winner: room.winner,
+      winReason: room.winReason,
+      winningLine: room.winningLine,
+      pendingRequest: room.pendingRequest ? { ...room.pendingRequest } : null,
+      players,
+    };
+  }
+
+  _broadcastRoom(room, event = null) {
+    room.updatedAt = Date.now();
+    for (const player of room.players) {
+      if (player.connected && player.ws) {
+        const payload = {
+          type: 'state',
+          state: this._serializeRoom(room, player.id),
+        };
+        if (event) {
+          payload.event = event;
+        }
+        player.ws.sendJSON(payload);
+      }
+    }
+  }
+
+  _detachSocketQuietly(ws) {
+    const binding = this.socketMap.get(ws);
+    if (!binding) {
+      return;
+    }
+    this.socketMap.delete(ws);
+    const room = this.rooms.get(binding.roomId);
+    if (!room) {
+      return;
+    }
+    const player = room.players.find((p) => p.id === binding.playerId);
+    if (player && player.ws === ws) {
+      player.ws = null;
+      player.connected = false;
+    }
+  }
+
+  _getContext(ws) {
+    const binding = this.socketMap.get(ws);
+    if (!binding) {
+      return null;
+    }
+    const room = this.rooms.get(binding.roomId);
+    if (!room) {
+      this.socketMap.delete(ws);
+      return null;
+    }
+    const player = room.players.find((p) => p.id === binding.playerId);
+    if (!player) {
+      this.socketMap.delete(ws);
+      return null;
+    }
+    const opponent = room.players.find((p) => p.id !== binding.playerId) || null;
+    return { room, player, opponent };
+  }
+
+  getRoomSummary(rawRoomId) {
+    const roomId = normalizeRoomId(rawRoomId);
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      return { exists: false };
+    }
+    return {
+      exists: true,
+      roomId: room.id,
+      status: room.status,
+      playerCount: room.players.length,
+      full: room.players.length >= 2 && room.players.every((p) => p.connected),
+    };
+  }
+
+  createRoom(ws, payload = {}) {
+    this._detachSocketQuietly(ws);
+
+    const roomId = this._generateRoomId();
+    const token = this._generateToken();
+    const nickname = sanitizeNickname(payload.nickname, '棋手一号');
+
+    const player = {
+      id: 'p1',
+      token,
+      nickname,
+      color: BLACK,
+      score: 0,
+      connected: true,
+      ws,
+    };
+
+    const room = {
+      id: roomId,
+      round: 1,
+      status: 'waiting',
+      board: createEmptyBoard(),
+      moves: [],
+      turn: BLACK,
+      winner: null,
+      winReason: null,
+      winningLine: null,
+      pendingRequest: null,
+      players: [player],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    this.rooms.set(roomId, room);
+    this.socketMap.set(ws, { roomId, playerId: player.id });
+
+    ws.sendJSON({
+      type: 'joined',
+      roomId,
+      playerId: player.id,
+      playerToken: token,
+      reconnected: false,
+      state: this._serializeRoom(room, player.id),
+    });
+  }
+
+  joinRoom(ws, payload = {}) {
+    const roomId = normalizeRoomId(payload.roomId);
+    if (!roomId || roomId.length !== 6) {
+      this._sendError(ws, 'INVALID_ROOM_ID', '请输入 6 位数字房间号');
+      return;
+    }
+
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      this._sendError(ws, 'ROOM_NOT_FOUND', '未找到该房间，可能已结束或房间号有误');
+      return;
+    }
+
+    const token = typeof payload.playerToken === 'string' ? payload.playerToken : '';
+    const existingByToken = token ? room.players.find((p) => p.token === token) : null;
+
+    // If token matches an offline seat (or the same socket), reconnect cleanly.
+    // If that seat is currently online on another tab (e.g. local multi-tab test),
+    // treat this connection as a new player trying to take the remaining seat.
+    if (existingByToken && (!existingByToken.connected || existingByToken.ws === ws)) {
+      this._detachSocketQuietly(ws);
+      existingByToken.ws = ws;
+      existingByToken.connected = true;
+      if (typeof payload.nickname === 'string' && payload.nickname.trim()) {
+        existingByToken.nickname = sanitizeNickname(payload.nickname, existingByToken.nickname);
+      }
+      this.socketMap.set(ws, { roomId: room.id, playerId: existingByToken.id });
+
+      ws.sendJSON({
+        type: 'joined',
+        roomId: room.id,
+        playerId: existingByToken.id,
+        playerToken: existingByToken.token,
+        reconnected: true,
+        state: this._serializeRoom(room, existingByToken.id),
+      });
+
+      this._broadcastRoom(room, {
+        kind: 'player_reconnected',
+        playerId: existingByToken.id,
+        nickname: existingByToken.nickname,
+      });
+      return;
+    }
+
+    if (room.players.length >= 2) {
+      this._sendError(ws, 'ROOM_FULL', '房间已满，两位棋手已就位');
+      return;
+    }
+
+    this._detachSocketQuietly(ws);
+
+    const host = room.players[0];
+    const newPlayerId = host && host.id === 'p1' ? 'p2' : 'p1';
+    const newColor = host ? oppositeColor(host.color) : BLACK;
+    const defaultName = newColor === WHITE ? '棋手二号' : '棋手一号';
+    const nickname = sanitizeNickname(payload.nickname, defaultName);
+    const newToken = this._generateToken();
+
+    const newPlayer = {
+      id: newPlayerId,
+      token: newToken,
+      nickname,
+      color: newColor,
+      score: 0,
+      connected: true,
+      ws,
+    };
+
+    room.players.push(newPlayer);
+    if (room.players.length === 2 && room.status === 'waiting') {
+      room.status = 'playing';
+      room.board = createEmptyBoard();
+      room.moves = [];
+      room.turn = BLACK;
+      room.winner = null;
+      room.winReason = null;
+      room.winningLine = null;
+      room.pendingRequest = null;
+    }
+
+    this.socketMap.set(ws, { roomId: room.id, playerId: newPlayer.id });
+
+    ws.sendJSON({
+      type: 'joined',
+      roomId: room.id,
+      playerId: newPlayer.id,
+      playerToken: newToken,
+      reconnected: false,
+      state: this._serializeRoom(room, newPlayer.id),
+    });
+
+    this._broadcastRoom(room, {
+      kind: 'player_joined',
+      playerId: newPlayer.id,
+      nickname: newPlayer.nickname,
+    });
+  }
+
+  reconnectRoom(ws, payload = {}) {
+    const roomId = normalizeRoomId(payload.roomId);
+    const token = typeof payload.playerToken === 'string' ? payload.playerToken : '';
+
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      this._sendError(ws, 'ROOM_NOT_FOUND', '原房间已关闭或不存在');
+      return;
+    }
+
+    const player = room.players.find((p) => p.token === token);
+    if (!player) {
+      this._sendError(ws, 'INVALID_SESSION', '会话已失效，请重新加入房间');
+      return;
+    }
+
+    const previousWs = player.ws;
+    if (previousWs && previousWs !== ws) {
+      this.socketMap.delete(previousWs);
+    }
+
+    player.ws = ws;
+    player.connected = true;
+    this.socketMap.set(ws, { roomId: room.id, playerId: player.id });
+
+    ws.sendJSON({
+      type: 'joined',
+      roomId: room.id,
+      playerId: player.id,
+      playerToken: player.token,
+      reconnected: true,
+      state: this._serializeRoom(room, player.id),
+    });
+
+    this._broadcastRoom(room, {
+      kind: 'player_reconnected',
+      playerId: player.id,
+      nickname: player.nickname,
+    });
+  }
+
+  placeMove(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      this._sendError(ws, 'NOT_IN_ROOM', '你当前不在任何房间中');
+      return;
+    }
+
+    const { room, player } = ctx;
+    if (room.status !== 'playing') {
+      this._sendError(ws, 'GAME_NOT_PLAYING', '当前未处于对局中');
+      return;
+    }
+
+    if (room.pendingRequest && room.pendingRequest.type === 'undo') {
+      this._sendError(ws, 'UNDO_PENDING', '请先处理当前的悔棋请求');
+      return;
+    }
+
+    if (room.turn !== player.color) {
+      this._sendError(ws, 'NOT_YOUR_TURN', '现在是对方回合，请稍候');
+      return;
+    }
+
+    const row = Number(payload.row);
+    const col = Number(payload.col);
+    if (!isValidCoord(row, col)) {
+      this._sendError(ws, 'INVALID_COORD', '落子位置超出棋盘范围');
+      return;
+    }
+
+    if (room.board[row][col] !== EMPTY) {
+      this._sendError(ws, 'CELL_OCCUPIED', '该位置已有棋子');
+      return;
+    }
+
+    room.board[row][col] = player.color;
+    const move = {
+      row,
+      col,
+      color: player.color,
+      moveNumber: room.moves.length + 1,
+    };
+    room.moves.push(move);
+
+    const winningLine = checkWin(room.board, row, col, player.color);
+    if (winningLine) {
+      room.status = 'finished';
+      room.winner = player.color;
+      room.winReason = 'five';
+      room.winningLine = winningLine;
+      player.score += 1;
+
+      this._broadcastRoom(room, {
+        kind: 'game_over',
+        move,
+        winner: player.color,
+        winnerNickname: player.nickname,
+        winReason: 'five',
+      });
+      return;
+    }
+
+    if (isBoardFull(room.moves.length)) {
+      room.status = 'finished';
+      room.winner = 0;
+      room.winReason = 'draw';
+      room.winningLine = null;
+
+      this._broadcastRoom(room, {
+        kind: 'game_over',
+        move,
+        winner: 0,
+        winReason: 'draw',
+      });
+      return;
+    }
+
+    room.turn = oppositeColor(player.color);
+    this._broadcastRoom(room, {
+      kind: 'move',
+      move,
+      byPlayerId: player.id,
+    });
+  }
+
+  requestUndo(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      this._sendError(ws, 'NOT_IN_ROOM', '你当前不在任何房间中');
+      return;
+    }
+
+    const { room, player, opponent } = ctx;
+    if (room.status !== 'playing') {
+      this._sendError(ws, 'GAME_NOT_PLAYING', '只有在对局进行中才能悔棋');
+      return;
+    }
+    if (!opponent || !opponent.connected) {
+      this._sendError(ws, 'OPPONENT_OFFLINE', '对方暂不在线，无法发起悔棋');
+      return;
+    }
+    if (room.pendingRequest) {
+      this._sendError(ws, 'REQUEST_PENDING', '当前已有待处理的请求');
+      return;
+    }
+
+    const check = getUndoSteps(room.moves, player.color);
+    if (!check.ok) {
+      this._sendError(ws, 'CANNOT_UNDO', check.reason);
+      return;
+    }
+
+    room.pendingRequest = {
+      type: 'undo',
+      fromPlayerId: player.id,
+      fromNickname: player.nickname,
+      steps: check.steps,
+    };
+
+    this._broadcastRoom(room, {
+      kind: 'undo_requested',
+      fromPlayerId: player.id,
+      fromNickname: player.nickname,
+      steps: check.steps,
+    });
+  }
+
+  respondUndo(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      return;
+    }
+    const { room, player } = ctx;
+    if (!room.pendingRequest || room.pendingRequest.type !== 'undo') {
+      this._sendError(ws, 'NO_PENDING_UNDO', '当前没有待处理的悔棋请求');
+      return;
+    }
+    if (room.pendingRequest.fromPlayerId === player.id) {
+      this._sendError(ws, 'INVALID_RESPONDER', '不能回复自己发起的悔棋请求');
+      return;
+    }
+
+    const accept = Boolean(payload.accept);
+    const req = room.pendingRequest;
+    const requester = room.players.find((p) => p.id === req.fromPlayerId);
+    room.pendingRequest = null;
+
+    if (accept && requester) {
+      const stepsToPop = Math.min(req.steps, room.moves.length);
+      room.moves.splice(room.moves.length - stepsToPop, stepsToPop);
+      room.board = rebuildBoard(room.moves);
+      room.turn = requester.color;
+
+      this._broadcastRoom(room, {
+        kind: 'undo_accepted',
+        steps: stepsToPop,
+        byNickname: player.nickname,
+      });
+    } else {
+      this._broadcastRoom(room, {
+        kind: 'undo_rejected',
+        byNickname: player.nickname,
+      });
+    }
+  }
+
+  cancelRequest(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      return;
+    }
+    const { room, player } = ctx;
+    if (!room.pendingRequest || room.pendingRequest.fromPlayerId !== player.id) {
+      return;
+    }
+    const cancelledType = room.pendingRequest.type;
+    room.pendingRequest = null;
+    this._broadcastRoom(room, {
+      kind: 'request_cancelled',
+      requestType: cancelledType,
+      byNickname: player.nickname,
+    });
+  }
+
+  resign(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      this._sendError(ws, 'NOT_IN_ROOM', '你当前不在任何房间中');
+      return;
+    }
+    const { room, player, opponent } = ctx;
+    if (room.status !== 'playing' || !opponent) {
+      this._sendError(ws, 'GAME_NOT_PLAYING', '当前未处于对局中');
+      return;
+    }
+
+    room.status = 'finished';
+    room.winner = opponent.color;
+    room.winReason = 'resign';
+    room.winningLine = null;
+    room.pendingRequest = null;
+    opponent.score += 1;
+
+    this._broadcastRoom(room, {
+      kind: 'resigned',
+      byPlayerId: player.id,
+      byNickname: player.nickname,
+      winner: opponent.color,
+      winnerNickname: opponent.nickname,
+    });
+  }
+
+  requestRematch(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      this._sendError(ws, 'NOT_IN_ROOM', '你当前不在任何房间中');
+      return;
+    }
+    const { room, player, opponent } = ctx;
+    if (room.status !== 'finished') {
+      this._sendError(ws, 'GAME_NOT_FINISHED', '当前对局尚未结束');
+      return;
+    }
+    if (!opponent || !opponent.connected) {
+      this._sendError(ws, 'OPPONENT_OFFLINE', '对方暂不在线，等待对方重连后再开新局');
+      return;
+    }
+
+    // If opponent already requested rematch, start immediately!
+    if (
+      room.pendingRequest &&
+      room.pendingRequest.type === 'rematch' &&
+      room.pendingRequest.fromPlayerId !== player.id
+    ) {
+      this._startRematch(room);
+      return;
+    }
+
+    if (room.pendingRequest && room.pendingRequest.fromPlayerId === player.id) {
+      return;
+    }
+
+    room.pendingRequest = {
+      type: 'rematch',
+      fromPlayerId: player.id,
+      fromNickname: player.nickname,
+    };
+
+    this._broadcastRoom(room, {
+      kind: 'rematch_requested',
+      fromPlayerId: player.id,
+      fromNickname: player.nickname,
+    });
+  }
+
+  respondRematch(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      return;
+    }
+    const { room, player } = ctx;
+    if (!room.pendingRequest || room.pendingRequest.type !== 'rematch') {
+      return;
+    }
+    if (room.pendingRequest.fromPlayerId === player.id) {
+      return;
+    }
+
+    const accept = Boolean(payload.accept);
+    if (accept) {
+      this._startRematch(room);
+    } else {
+      room.pendingRequest = null;
+      this._broadcastRoom(room, {
+        kind: 'rematch_rejected',
+        byNickname: player.nickname,
+      });
+    }
+  }
+
+  _startRematch(room) {
+    // Swap black/white so both friends take turns going first
+    for (const p of room.players) {
+      p.color = oppositeColor(p.color);
+    }
+    room.round += 1;
+    room.status = 'playing';
+    room.board = createEmptyBoard();
+    room.moves = [];
+    room.turn = BLACK;
+    room.winner = null;
+    room.winReason = null;
+    room.winningLine = null;
+    room.pendingRequest = null;
+
+    this._broadcastRoom(room, {
+      kind: 'rematch_started',
+      round: room.round,
+    });
+  }
+
+  updateNickname(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      return;
+    }
+    const { room, player } = ctx;
+    const nextName = sanitizeNickname(payload.nickname, player.nickname);
+    if (nextName === player.nickname) {
+      return;
+    }
+    player.nickname = nextName;
+    if (room.pendingRequest && room.pendingRequest.fromPlayerId === player.id) {
+      room.pendingRequest.fromNickname = nextName;
+    }
+    this._broadcastRoom(room, {
+      kind: 'nickname_updated',
+      playerId: player.id,
+      nickname: nextName,
+    });
+  }
+
+  leaveRoom(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      ws.sendJSON({ type: 'left' });
+      return;
+    }
+
+    const { room, player } = ctx;
+    this.socketMap.delete(ws);
+    room.players = room.players.filter((p) => p.id !== player.id);
+
+    ws.sendJSON({ type: 'left' });
+
+    if (room.players.length === 0) {
+      this.rooms.delete(room.id);
+      return;
+    }
+
+    // Reset room back to waiting state for the remaining player
+    const remaining = room.players[0];
+    remaining.color = BLACK;
+    remaining.score = 0;
+    room.round = 1;
+    room.status = 'waiting';
+    room.board = createEmptyBoard();
+    room.moves = [];
+    room.turn = BLACK;
+    room.winner = null;
+    room.winReason = null;
+    room.winningLine = null;
+    room.pendingRequest = null;
+
+    this._broadcastRoom(room, {
+      kind: 'opponent_left',
+      nickname: player.nickname,
+    });
+  }
+
+  handleDisconnect(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      return;
+    }
+    const { room, player } = ctx;
+    this.socketMap.delete(ws);
+
+    // Only mark disconnected if this socket is still the active socket for the player
+    if (player.ws !== ws) {
+      return;
+    }
+
+    player.ws = null;
+    player.connected = false;
+
+    this._broadcastRoom(room, {
+      kind: 'opponent_disconnected',
+      playerId: player.id,
+      nickname: player.nickname,
+    });
+  }
+
+  cleanupExpiredRooms(now = Date.now()) {
+    for (const [roomId, room] of this.rooms.entries()) {
+      const idleMs = now - room.updatedAt;
+      const anyConnected = room.players.some((p) => p.connected);
+      if ((!anyConnected && idleMs > ROOM_IDLE_DISCONNECTED_MS) || idleMs > ROOM_IDLE_MAX_MS) {
+        this.rooms.delete(roomId);
+      }
+    }
+  }
+}
+
+module.exports = {
+  RoomManager,
+  sanitizeNickname,
+  normalizeRoomId,
+};

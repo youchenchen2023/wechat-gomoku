@@ -1,0 +1,1204 @@
+'use strict';
+
+(function initApp(global) {
+  const NICKNAME_KEY = 'gomoku_nickname';
+  const CONFIRM_MODE_KEY = 'gomoku_confirm_mode';
+
+  const isCoarsePointer = Boolean(
+    global.matchMedia && global.matchMedia('(pointer: coarse)').matches
+  );
+
+  function loadConfirmMode() {
+    try {
+      const saved = global.localStorage.getItem(CONFIRM_MODE_KEY);
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+    } catch {
+      // ignore
+    }
+    return isCoarsePointer;
+  }
+
+  function formatRoomCode(code) {
+    if (!code) return '------';
+    const clean = String(code).replace(/\D/g, '');
+    return clean.length === 6 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean;
+  }
+
+  function tokenKey(roomId) {
+    return `gomoku_token_${roomId}`;
+  }
+
+  function saveToken(roomId, token) {
+    if (!roomId || !token) return;
+    try {
+      global.sessionStorage.setItem(tokenKey(roomId), token);
+    } catch {
+      // ignore
+    }
+    try {
+      global.localStorage.setItem(tokenKey(roomId), token);
+    } catch {
+      // ignore
+    }
+  }
+
+  function loadToken(roomId) {
+    if (!roomId) return '';
+    try {
+      const sess = global.sessionStorage.getItem(tokenKey(roomId));
+      if (sess) return sess;
+    } catch {
+      // ignore
+    }
+    try {
+      return global.localStorage.getItem(tokenKey(roomId)) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function clearToken(roomId) {
+    if (!roomId) return;
+    try {
+      global.sessionStorage.removeItem(tokenKey(roomId));
+    } catch {
+      // ignore
+    }
+    try {
+      global.localStorage.removeItem(tokenKey(roomId));
+    } catch {
+      // ignore
+    }
+  }
+
+  async function copyText(text) {
+    if (navigator.clipboard && global.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fallback below for WeChat WebView
+      }
+    }
+
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', 'readonly');
+    area.style.position = 'fixed';
+    area.style.top = '-9999px';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, text.length);
+
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  // ==================== DOM ELEMENTS ====================
+  const el = {
+    toast: document.getElementById('toast'),
+    lobbyView: document.getElementById('lobby-view'),
+    roomView: document.getElementById('room-view'),
+
+    // Lobby
+    inviteEntryBox: document.getElementById('invite-entry-box'),
+    inviteEntryCode: document.getElementById('invite-entry-code'),
+    btnDirectJoin: document.getElementById('btn-direct-join'),
+    btnDismissInvite: document.getElementById('btn-dismiss-invite'),
+    lobbyStandardActions: document.getElementById('lobby-standard-actions'),
+    inputNickname: document.getElementById('input-nickname'),
+    btnCreateRoom: document.getElementById('btn-create-room'),
+    joinForm: document.getElementById('join-form'),
+    inputRoomId: document.getElementById('input-room-id'),
+    btnJoinRoom: document.getElementById('btn-join-room'),
+    lobbyConnStatus: document.getElementById('lobby-conn-status'),
+
+    // Room top bar
+    btnLeaveRoom: document.getElementById('btn-leave-room'),
+    btnRoomPill: document.getElementById('btn-room-pill'),
+    headerRoomCode: document.getElementById('header-room-code'),
+    roomConnDot: document.getElementById('room-conn-dot'),
+    btnToggleNumbers: document.getElementById('btn-toggle-numbers'),
+    btnToggleSound: document.getElementById('btn-toggle-sound'),
+    iconSoundOn: document.getElementById('icon-sound-on'),
+    iconSoundOff: document.getElementById('icon-sound-off'),
+
+    // Opponent
+    opponentCard: document.getElementById('opponent-card'),
+    opponentStone: document.getElementById('opponent-stone'),
+    opponentName: document.getElementById('opponent-name'),
+    opponentOnlineTag: document.getElementById('opponent-online-tag'),
+    opponentRole: document.getElementById('opponent-role'),
+    opponentTurnBadge: document.getElementById('opponent-turn-badge'),
+    opponentScore: document.getElementById('opponent-score'),
+
+    // Board & overlays
+    boardCanvas: document.getElementById('board-canvas'),
+    waitingOverlay: document.getElementById('waiting-overlay'),
+    waitingRoomCode: document.getElementById('waiting-room-code'),
+    btnWaitingCopy: document.getElementById('btn-waiting-copy'),
+
+    confirmMoveBar: document.getElementById('confirm-move-bar'),
+    confirmMoveLabel: document.getElementById('confirm-move-label'),
+    btnCancelPreview: document.getElementById('btn-cancel-preview'),
+    btnConfirmMove: document.getElementById('btn-confirm-move'),
+
+    pendingBar: document.getElementById('pending-bar'),
+    pendingBarText: document.getElementById('pending-bar-text'),
+    btnCancelRequest: document.getElementById('btn-cancel-request'),
+
+    resultBanner: document.getElementById('result-banner'),
+    resultTitle: document.getElementById('result-title'),
+    resultSubtitle: document.getElementById('result-subtitle'),
+    btnBannerRematch: document.getElementById('btn-banner-rematch'),
+
+    // Self
+    selfCard: document.getElementById('self-card'),
+    selfStone: document.getElementById('self-stone'),
+    selfName: document.getElementById('self-name'),
+    btnEditName: document.getElementById('btn-edit-name'),
+    selfRole: document.getElementById('self-role'),
+    selfTurnBadge: document.getElementById('self-turn-badge'),
+    selfScore: document.getElementById('self-score'),
+
+    // Action bar
+    btnUndo: document.getElementById('btn-undo'),
+    btnUndoLabel: document.getElementById('btn-undo-label'),
+    btnResign: document.getElementById('btn-resign'),
+    btnRematch: document.getElementById('btn-rematch'),
+    btnRematchLabel: document.getElementById('btn-rematch-label'),
+    btnConfirmMode: document.getElementById('btn-confirm-mode'),
+    btnConfirmModeLabel: document.getElementById('btn-confirm-mode-label'),
+    btnInvite: document.getElementById('btn-invite'),
+
+    // Modals
+    modalBackdrop: document.getElementById('modal-backdrop'),
+    modalTitle: document.getElementById('modal-title'),
+    modalDesc: document.getElementById('modal-desc'),
+    modalInputWrap: document.getElementById('modal-input-wrap'),
+    modalInput: document.getElementById('modal-input'),
+    modalBtnCancel: document.getElementById('modal-btn-cancel'),
+    modalBtnConfirm: document.getElementById('modal-btn-confirm'),
+
+    inviteModal: document.getElementById('invite-modal'),
+    btnCloseInviteModal: document.getElementById('btn-close-invite-modal'),
+    inviteModalCode: document.getElementById('invite-modal-code'),
+    inviteMessagePreview: document.getElementById('invite-message-preview'),
+    btnCopyInviteMsg: document.getElementById('btn-copy-invite-msg'),
+    btnCopyRoomOnly: document.getElementById('btn-copy-room-only'),
+  };
+
+  // ==================== APP STATE ====================
+  const sound = new global.SoundEffects();
+
+  const state = {
+    ws: null,
+    wsConnected: false,
+    reconnectAttempts: 0,
+    reconnectTimer: null,
+    pingTimer: null,
+    pendingAction: null,
+
+    roomId: null,
+    playerId: null,
+    playerToken: null,
+    room: null,
+
+    inviteRoomFromUrl: null,
+    confirmMode: loadConfirmMode(),
+    showNumbers: false,
+    previewCoord: null,
+
+    activeModalKind: null, // 'undo_incoming' | 'rematch_incoming' | 'resign' | 'rename'
+    modalHandlers: null,
+  };
+
+  // Unlock WeChat WebView audio on first gesture
+  document.addEventListener('pointerdown', () => sound.unlock(), { once: true, passive: true });
+
+  // ==================== TOAST ====================
+  let toastTimer = null;
+  function showToast(message, duration = 2600) {
+    el.toast.textContent = message;
+    el.toast.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.toast.classList.remove('show');
+    }, duration);
+  }
+
+  // ==================== BOARD INIT ====================
+  const board = new global.GomokuBoard(el.boardCanvas, {
+    onSelect: (coord) => handleBoardTap(coord),
+  });
+
+  // ==================== URL & INVITE HELPERS ====================
+  function getInviteUrl(roomId) {
+    const url = new URL(global.location.href);
+    url.search = '';
+    url.hash = '';
+    if (roomId) {
+      url.searchParams.set('room', roomId);
+    }
+    return url.toString();
+  }
+
+  function updateBrowserUrl(roomId) {
+    try {
+      const url = new URL(global.location.href);
+      if (roomId) {
+        url.searchParams.set('room', roomId);
+      } else {
+        url.searchParams.delete('room');
+      }
+      global.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore history errors
+    }
+
+    if (roomId) {
+      document.title = `房号 ${roomId} · 木韵五子棋（点开直接对弈）`;
+    } else {
+      document.title = '木韵五子棋 · 微信好友联机对战';
+    }
+  }
+
+  function buildInviteText(roomId) {
+    const link = getInviteUrl(roomId);
+    return `来下一局五子棋！点开链接直接进房对弈：\n${link}\n房间号：${roomId}`;
+  }
+
+  function getSavedNickname() {
+    try {
+      return global.localStorage.getItem(NICKNAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function saveNickname(name) {
+    try {
+      global.localStorage.setItem(NICKNAME_KEY, name);
+    } catch {
+      // ignore
+    }
+  }
+
+  // ==================== WEBSOCKET CONNECTION ====================
+  function setConnectionUI(status) {
+    const dot = el.lobbyConnStatus.querySelector('.status-dot');
+    const text = el.lobbyConnStatus.querySelector('.conn-text');
+
+    if (status === 'online') {
+      dot.className = 'status-dot online';
+      text.textContent = '已连接，随时开局';
+      el.roomConnDot.className = 'status-dot online';
+      el.roomConnDot.title = '连接正常';
+    } else if (status === 'connecting') {
+      dot.className = 'status-dot';
+      text.textContent = '正在连接服务器...';
+      el.roomConnDot.className = 'status-dot';
+      el.roomConnDot.title = '连接中';
+    } else {
+      dot.className = 'status-dot offline';
+      text.textContent = '连接断开，正在重连...';
+      el.roomConnDot.className = 'status-dot offline';
+      el.roomConnDot.title = '正在重连';
+    }
+  }
+
+  function connectWS() {
+    if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    setConnectionUI('connecting');
+    const protocol = global.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${global.location.host}/ws`;
+
+    const ws = new WebSocket(wsUrl);
+    state.ws = ws;
+
+    ws.addEventListener('open', () => {
+      state.wsConnected = true;
+      state.reconnectAttempts = 0;
+      setConnectionUI('online');
+      startPingLoop();
+
+      // Reconnect active room automatically
+      if (state.roomId && state.playerToken) {
+        sendWS({
+          type: 'reconnect',
+          roomId: state.roomId,
+          playerToken: state.playerToken,
+        });
+      } else if (state.pendingAction) {
+        const action = state.pendingAction;
+        state.pendingAction = null;
+        sendWS(action);
+      }
+    });
+
+    ws.addEventListener('message', (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      handleServerMessage(msg);
+    });
+
+    ws.addEventListener('close', () => {
+      state.wsConnected = false;
+      stopPingLoop();
+      setConnectionUI('offline');
+      scheduleReconnect();
+    });
+
+    ws.addEventListener('error', () => {
+      // close event handles reconnect
+    });
+  }
+
+  function scheduleReconnect() {
+    if (state.reconnectTimer) return;
+    const delay = Math.min(5000, 800 * Math.pow(1.45, state.reconnectAttempts));
+    state.reconnectAttempts += 1;
+    state.reconnectTimer = setTimeout(() => {
+      state.reconnectTimer = null;
+      connectWS();
+    }, delay);
+  }
+
+  function startPingLoop() {
+    stopPingLoop();
+    state.pingTimer = setInterval(() => {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        sendWS({ type: 'ping' });
+      }
+    }, 20000);
+  }
+
+  function stopPingLoop() {
+    if (state.pingTimer) {
+      clearInterval(state.pingTimer);
+      state.pingTimer = null;
+    }
+  }
+
+  function sendWS(payload) {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify(payload));
+      return true;
+    }
+    state.pendingAction = payload;
+    connectWS();
+    return false;
+  }
+
+  // Re-sync immediately when returning from another WeChat chat
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+        connectWS();
+      } else {
+        sendWS({ type: 'ping' });
+      }
+    }
+  });
+
+  global.addEventListener('online', () => {
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+      connectWS();
+    }
+  });
+
+  // ==================== SERVER MESSAGE HANDLING ====================
+  function handleServerMessage(msg) {
+    if (!msg || !msg.type) return;
+
+    switch (msg.type) {
+      case 'pong':
+        return;
+
+      case 'joined': {
+        state.roomId = msg.roomId;
+        state.playerId = msg.playerId;
+        state.playerToken = msg.playerToken;
+        state.room = msg.state;
+        state.previewCoord = null;
+        board.setPreview(null);
+
+        saveToken(msg.roomId, msg.playerToken);
+        updateBrowserUrl(msg.roomId);
+        showRoomView();
+        renderRoom();
+
+        if (msg.reconnected) {
+          showToast('已恢复对局连接');
+        }
+        return;
+      }
+
+      case 'state': {
+        state.room = msg.state;
+        handleRoomEvent(msg.event, msg.state);
+        renderRoom();
+        return;
+      }
+
+      case 'left': {
+        clearCurrentRoomToLobby();
+        return;
+      }
+
+      case 'error': {
+        showToast(msg.message || '操作失败');
+        if (
+          (msg.code === 'ROOM_NOT_FOUND' || msg.code === 'INVALID_SESSION') &&
+          state.roomId
+        ) {
+          clearToken(state.roomId);
+          clearCurrentRoomToLobby();
+        }
+        return;
+      }
+
+      default:
+        return;
+    }
+  }
+
+  function handleRoomEvent(event, room) {
+    if (!event) return;
+    const self = room.players.find((p) => p.isSelf);
+
+    switch (event.kind) {
+      case 'player_joined':
+        if (event.playerId !== state.playerId) {
+          sound.playNotice();
+          showToast(`「${event.nickname}」已加入房间，对局开始！`);
+        }
+        break;
+
+      case 'player_reconnected':
+        if (event.playerId !== state.playerId) {
+          showToast(`「${event.nickname}」已回到对局`);
+        }
+        break;
+
+      case 'opponent_disconnected':
+        if (event.playerId !== state.playerId) {
+          showToast(`「${event.nickname}」暂时离开，等待重连...`);
+        }
+        break;
+
+      case 'opponent_left':
+        closeGenericModal();
+        state.previewCoord = null;
+        board.setPreview(null);
+        sound.playNotice();
+        showToast(`「${event.nickname}」已退出房间`);
+        break;
+
+      case 'move':
+        state.previewCoord = null;
+        board.setPreview(null);
+        sound.playStone(event.byPlayerId === state.playerId);
+        break;
+
+      case 'game_over': {
+        state.previewCoord = null;
+        board.setPreview(null);
+        closeGenericModal();
+        const didWin = self && event.winner === self.color;
+        sound.playWin(didWin || event.winner === 0);
+        if (event.winReason === 'draw') {
+          showToast('棋盘已满，本局和棋！');
+        } else {
+          showToast(didWin ? '恭喜你，五子连珠获胜！' : `「${event.winnerNickname}」五子连珠获胜`);
+        }
+        break;
+      }
+
+      case 'resigned': {
+        state.previewCoord = null;
+        board.setPreview(null);
+        closeGenericModal();
+        const didWin = self && event.winner === self.color;
+        sound.playWin(didWin);
+        if (event.byPlayerId === state.playerId) {
+          showToast('你已认输，点击「再来一局」可再战');
+        } else {
+          showToast(`「${event.byNickname}」已认输，你获得了胜利！`);
+        }
+        break;
+      }
+
+      case 'undo_requested':
+        if (event.fromPlayerId !== state.playerId) {
+          sound.playNotice();
+        }
+        break;
+
+      case 'undo_accepted':
+        state.previewCoord = null;
+        board.setPreview(null);
+        closeGenericModal();
+        sound.playNotice();
+        showToast(`悔棋成功，已撤回 ${event.steps} 步`);
+        break;
+
+      case 'undo_rejected':
+        closeGenericModal();
+        showToast(`「${event.byNickname}」拒绝了悔棋请求`);
+        break;
+
+      case 'rematch_requested':
+        if (event.fromPlayerId !== state.playerId) {
+          sound.playNotice();
+        }
+        break;
+
+      case 'rematch_started':
+        state.previewCoord = null;
+        board.setPreview(null);
+        closeGenericModal();
+        sound.playNotice();
+        showToast(`第 ${event.round} 局开始！双方已互换黑白先后手`);
+        break;
+
+      case 'rematch_rejected':
+        closeGenericModal();
+        showToast(`「${event.byNickname}」暂未开始新一局`);
+        break;
+
+      case 'request_cancelled':
+        closeGenericModal();
+        if (event.byNickname && self && event.byNickname !== self.nickname) {
+          showToast('对方撤回了请求');
+        }
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  // ==================== VIEW SWITCHING ====================
+  function showRoomView() {
+    el.lobbyView.classList.add('hidden');
+    el.roomView.classList.remove('hidden');
+    requestAnimationFrame(() => board.resize());
+  }
+
+  function clearCurrentRoomToLobby() {
+    state.roomId = null;
+    state.playerId = null;
+    state.playerToken = null;
+    state.room = null;
+    state.previewCoord = null;
+    board.setPreview(null);
+    closeGenericModal();
+    closeInviteModal();
+    updateBrowserUrl(null);
+
+    el.roomView.classList.add('hidden');
+    el.lobbyView.classList.remove('hidden');
+    el.inviteEntryBox.classList.add('hidden');
+    el.lobbyStandardActions.classList.remove('hidden');
+  }
+
+  // ==================== RENDERING ROOM ====================
+  function getPlayers() {
+    if (!state.room) return { self: null, opponent: null };
+    const self = state.room.players.find((p) => p.isSelf) || null;
+    const opponent = state.room.players.find((p) => !p.isSelf) || null;
+    return { self, opponent };
+  }
+
+  function isMyTurn() {
+    const { self } = getPlayers();
+    return Boolean(
+      state.room &&
+      state.room.status === 'playing' &&
+      self &&
+      state.room.turn === self.color &&
+      !(state.room.pendingRequest && state.room.pendingRequest.type === 'undo')
+    );
+  }
+
+  function renderRoom() {
+    const room = state.room;
+    if (!room) return;
+
+    const { self, opponent } = getPlayers();
+    const myTurn = isMyTurn();
+
+    // Header
+    el.headerRoomCode.textContent = formatRoomCode(room.roomId);
+    el.waitingRoomCode.textContent = formatRoomCode(room.roomId);
+
+    // Waiting overlay
+    if (room.status === 'waiting') {
+      el.waitingOverlay.classList.remove('hidden');
+    } else {
+      el.waitingOverlay.classList.add('hidden');
+    }
+
+    // Self card
+    if (self) {
+      el.selfName.textContent = self.nickname;
+      el.selfStone.className = `stone-badge ${self.color === 1 ? 'black' : 'white'}`;
+      el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局`;
+      el.selfScore.textContent = String(self.score);
+      el.selfCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === self.color);
+      el.selfTurnBadge.classList.toggle('hidden', !(room.status === 'playing' && room.turn === self.color));
+    }
+
+    // Opponent card
+    if (opponent) {
+      el.opponentName.textContent = opponent.nickname;
+      el.opponentStone.className = `stone-badge ${opponent.color === 1 ? 'black' : 'white'}`;
+      el.opponentRole.textContent = opponent.color === 1 ? '黑棋 · 先手' : '白棋 · 后手';
+      el.opponentScore.textContent = String(opponent.score);
+      el.opponentOnlineTag.classList.toggle('hidden', opponent.connected);
+      el.opponentCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === opponent.color);
+      el.opponentTurnBadge.classList.toggle(
+        'hidden',
+        !(room.status === 'playing' && room.turn === opponent.color && opponent.connected)
+      );
+    } else {
+      const oppColor = self && self.color === 1 ? 'white' : 'black';
+      el.opponentName.textContent = '等待好友加入...';
+      el.opponentStone.className = `stone-badge ${oppColor}`;
+      el.opponentRole.textContent = oppColor === 'white' ? '白棋 · 后手' : '黑棋 · 先手';
+      el.opponentScore.textContent = '0';
+      el.opponentOnlineTag.classList.add('hidden');
+      el.opponentCard.classList.remove('active-turn');
+      el.opponentTurnBadge.classList.add('hidden');
+    }
+
+    // Board state
+    board.setState({
+      moves: room.moves,
+      lastMove: room.lastMove,
+      winningLine: room.winningLine,
+      interactive: myTurn,
+      selfColor: self ? self.color : 1,
+    });
+
+    if (!myTurn && state.previewCoord) {
+      state.previewCoord = null;
+      board.setPreview(null);
+    }
+
+    // Contextual confirm move bar
+    if (state.previewCoord && myTurn) {
+      const coordName = global.formatGomokuCoord(state.previewCoord.row, state.previewCoord.col);
+      el.confirmMoveLabel.textContent = `预选落点 ${coordName}（再点一次或点确认落子）`;
+      el.confirmMoveBar.classList.remove('hidden');
+    } else {
+      el.confirmMoveBar.classList.add('hidden');
+    }
+
+    // Pending requests (outbound bar vs inbound modal)
+    const req = room.pendingRequest;
+    const isOutboundReq = Boolean(req && self && req.fromPlayerId === self.id);
+    const isInboundReq = Boolean(req && self && req.fromPlayerId !== self.id);
+
+    if (isOutboundReq) {
+      el.pendingBarText.textContent =
+        req.type === 'undo'
+          ? `已请求悔棋（撤回 ${req.steps} 步），等待对方同意...`
+          : '已发出「再来一局」邀请，等待对方同意...';
+      el.pendingBar.classList.remove('hidden');
+    } else {
+      el.pendingBar.classList.add('hidden');
+    }
+
+    if (isInboundReq) {
+      if (req.type === 'undo' && state.activeModalKind !== 'undo_incoming') {
+        openGenericModal({
+          kind: 'undo_incoming',
+          title: '对方请求悔棋',
+          desc: `「${req.fromNickname}」请求悔棋（将撤回最近 ${req.steps} 步），是否同意？`,
+          cancelText: '拒绝',
+          confirmText: '同意悔棋',
+          onCancel: () => sendWS({ type: 'respond_undo', accept: false }),
+          onConfirm: () => sendWS({ type: 'respond_undo', accept: true }),
+        });
+      } else if (req.type === 'rematch' && state.activeModalKind !== 'rematch_incoming') {
+        openGenericModal({
+          kind: 'rematch_incoming',
+          title: '再来一局邀请',
+          desc: `「${req.fromNickname}」邀请再来一局！下一局双方将自动互换黑白先后手。`,
+          cancelText: '暂不',
+          confirmText: '同意开局',
+          onCancel: () => sendWS({ type: 'respond_rematch', accept: false }),
+          onConfirm: () => sendWS({ type: 'respond_rematch', accept: true }),
+        });
+      }
+    } else if (
+      state.activeModalKind === 'undo_incoming' ||
+      state.activeModalKind === 'rematch_incoming'
+    ) {
+      closeGenericModal();
+    }
+
+    // Result banner
+    if (room.status === 'finished') {
+      const winnerPlayer = room.players.find((p) => p.color === room.winner);
+      const reasonMap = {
+        five: '五子连珠',
+        resign: '对方认输',
+        draw: '棋盘已满和棋',
+      };
+      const reasonText = reasonMap[room.winReason] || '对局结束';
+
+      if (room.winner === 0) {
+        el.resultTitle.textContent = '本局和棋！';
+      } else if (self && room.winner === self.color) {
+        el.resultTitle.textContent = '🎉 恭喜你获胜！';
+      } else {
+        el.resultTitle.textContent = `${winnerPlayer ? winnerPlayer.nickname : '对方'} 获胜`;
+      }
+      el.resultSubtitle.textContent = `${reasonText} · 第 ${room.round} 局 · 共 ${room.moves.length} 手`;
+
+      if (isOutboundReq && req.type === 'rematch') {
+        el.btnBannerRematch.textContent = '等待对方...';
+        el.btnBannerRematch.disabled = true;
+      } else if (isInboundReq && req.type === 'rematch') {
+        el.btnBannerRematch.textContent = '同意再来一局';
+        el.btnBannerRematch.disabled = false;
+      } else {
+        el.btnBannerRematch.textContent = '再来一局';
+        el.btnBannerRematch.disabled = !(opponent && opponent.connected);
+      }
+
+      el.resultBanner.classList.remove('hidden');
+    } else {
+      el.resultBanner.classList.add('hidden');
+    }
+
+    // Bottom action bar buttons
+    const canUndo = Boolean(
+      room.status === 'playing' &&
+      self &&
+      opponent &&
+      opponent.connected &&
+      !req &&
+      (room.moves.length >= 2 || (room.moves.length === 1 && room.moves[0].color === self.color))
+    );
+
+    if (room.status === 'finished') {
+      el.btnUndo.classList.add('hidden');
+      el.btnResign.classList.add('hidden');
+      el.btnRematch.classList.remove('hidden');
+      el.btnRematch.disabled = !(opponent && opponent.connected) || (isOutboundReq && req.type === 'rematch');
+      el.btnRematchLabel.textContent =
+        isOutboundReq && req.type === 'rematch'
+          ? '等待同意'
+          : isInboundReq && req.type === 'rematch'
+            ? '同意再战'
+            : '再来一局';
+    } else {
+      el.btnUndo.classList.remove('hidden');
+      el.btnResign.classList.remove('hidden');
+      el.btnRematch.classList.add('hidden');
+
+      if (isOutboundReq && req.type === 'undo') {
+        el.btnUndo.disabled = false;
+        el.btnUndoLabel.textContent = '取消悔棋';
+      } else {
+        el.btnUndo.disabled = !canUndo;
+        el.btnUndoLabel.textContent = '悔棋';
+      }
+      el.btnResign.disabled = room.status !== 'playing';
+    }
+
+    // Confirm mode & sound & move numbers indicators
+    el.btnConfirmModeLabel.textContent = state.confirmMode ? '防误触:开' : '防误触:关';
+    el.btnConfirmMode.classList.toggle('active-state', state.confirmMode);
+    el.btnToggleNumbers.classList.toggle('active', state.showNumbers);
+    el.iconSoundOn.classList.toggle('hidden', !sound.enabled);
+    el.iconSoundOff.classList.toggle('hidden', sound.enabled);
+
+    // Adjust action bar grid columns cleanly
+    const visibleButtons = Array.from(document.querySelectorAll('.action-bar .action-btn')).filter(
+      (b) => !b.classList.contains('hidden')
+    ).length;
+    document.querySelector('.action-bar').style.gridTemplateColumns = `repeat(${visibleButtons}, 1fr)`;
+
+    requestAnimationFrame(() => board.resize());
+  }
+
+  // ==================== BOARD INTERACTION ====================
+  function handleBoardTap(coord) {
+    if (!state.room) return;
+    if (state.room.status !== 'playing') return;
+    if (state.room.pendingRequest && state.room.pendingRequest.type === 'undo') {
+      showToast('请先处理当前的悔棋请求');
+      return;
+    }
+
+    const { self } = getPlayers();
+    if (!self || state.room.turn !== self.color) {
+      showToast('现在是对方回合，请稍候');
+      return;
+    }
+
+    if (board.isOccupied(coord.row, coord.col)) {
+      return;
+    }
+
+    if (!state.confirmMode) {
+      submitMove(coord.row, coord.col);
+      return;
+    }
+
+    // Two-step anti-misclick confirmation
+    if (
+      state.previewCoord &&
+      state.previewCoord.row === coord.row &&
+      state.previewCoord.col === coord.col
+    ) {
+      submitMove(coord.row, coord.col);
+      return;
+    }
+
+    state.previewCoord = { row: coord.row, col: coord.col, color: self.color };
+    board.setPreview(state.previewCoord);
+    renderRoom();
+  }
+
+  function submitMove(row, col) {
+    state.previewCoord = null;
+    board.setPreview(null);
+    sendWS({ type: 'move', row, col });
+  }
+
+  // ==================== MODALS ====================
+  function openGenericModal({
+    kind,
+    title,
+    desc,
+    cancelText = '取消',
+    confirmText = '确定',
+    danger = false,
+    inputValue = null,
+    onCancel = null,
+    onConfirm = null,
+  }) {
+    state.activeModalKind = kind;
+    state.modalHandlers = { onCancel, onConfirm };
+
+    el.modalTitle.textContent = title;
+    el.modalDesc.textContent = desc;
+    el.modalBtnCancel.textContent = cancelText;
+    el.modalBtnConfirm.textContent = confirmText;
+    el.modalBtnConfirm.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
+
+    if (inputValue !== null) {
+      el.modalInputWrap.classList.remove('hidden');
+      el.modalInput.value = inputValue;
+    } else {
+      el.modalInputWrap.classList.add('hidden');
+    }
+
+    el.modalBackdrop.classList.remove('hidden');
+    if (inputValue !== null) {
+      setTimeout(() => el.modalInput.focus(), 40);
+    }
+  }
+
+  function closeGenericModal() {
+    state.activeModalKind = null;
+    state.modalHandlers = null;
+    el.modalBackdrop.classList.add('hidden');
+  }
+
+  function openInviteModal() {
+    if (!state.roomId) return;
+    el.inviteModalCode.textContent = formatRoomCode(state.roomId);
+    el.inviteMessagePreview.textContent = buildInviteText(state.roomId);
+    el.inviteModal.classList.remove('hidden');
+  }
+
+  function closeInviteModal() {
+    el.inviteModal.classList.add('hidden');
+  }
+
+  // ==================== EVENT LISTENERS ====================
+  // Lobby nickname persistence
+  el.inputNickname.value = getSavedNickname();
+  el.inputNickname.addEventListener('input', () => {
+    saveNickname(el.inputNickname.value.trim());
+  });
+
+  // Restrict room code input to digits
+  el.inputRoomId.addEventListener('input', () => {
+    el.inputRoomId.value = el.inputRoomId.value.replace(/\D/g, '').slice(0, 6);
+  });
+
+  el.btnCreateRoom.addEventListener('click', () => {
+    const nickname = el.inputNickname.value.trim();
+    saveNickname(nickname);
+    sendWS({ type: 'create_room', nickname });
+  });
+
+  el.joinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const roomId = el.inputRoomId.value.replace(/\D/g, '');
+    if (roomId.length !== 6) {
+      showToast('请输入完整的 6 位数字房间号');
+      el.inputRoomId.focus();
+      return;
+    }
+    const nickname = el.inputNickname.value.trim();
+    saveNickname(nickname);
+    const savedToken = loadToken(roomId);
+    sendWS({ type: 'join_room', roomId, nickname, playerToken: savedToken });
+  });
+
+  el.btnDirectJoin.addEventListener('click', () => {
+    if (!state.inviteRoomFromUrl) return;
+    const nickname = el.inputNickname.value.trim();
+    saveNickname(nickname);
+    const savedToken = loadToken(state.inviteRoomFromUrl);
+    sendWS({
+      type: 'join_room',
+      roomId: state.inviteRoomFromUrl,
+      nickname,
+      playerToken: savedToken,
+    });
+  });
+
+  el.btnDismissInvite.addEventListener('click', () => {
+    state.inviteRoomFromUrl = null;
+    updateBrowserUrl(null);
+    el.inviteEntryBox.classList.add('hidden');
+    el.lobbyStandardActions.classList.remove('hidden');
+  });
+
+  // Room controls
+  el.btnLeaveRoom.addEventListener('click', () => {
+    if (state.room && state.room.status === 'playing') {
+      openGenericModal({
+        kind: 'leave_confirm',
+        title: '退出当前房间？',
+        desc: '对局仍在进行中，退出后本局将会结束并通知好友。',
+        cancelText: '继续下棋',
+        confirmText: '确认退出',
+        danger: true,
+        onConfirm: () => {
+          clearToken(state.roomId);
+          sendWS({ type: 'leave_room' });
+        },
+      });
+    } else {
+      clearToken(state.roomId);
+      sendWS({ type: 'leave_room' });
+    }
+  });
+
+  el.btnRoomPill.addEventListener('click', () => openInviteModal());
+  el.btnInvite.addEventListener('click', () => openInviteModal());
+
+  el.btnWaitingCopy.addEventListener('click', async () => {
+    if (!state.roomId) return;
+    const ok = await copyText(buildInviteText(state.roomId));
+    showToast(ok ? '已复制邀请文案，快去微信粘贴发给好友！' : '复制失败，请点击右上角转发或手动复制房号');
+  });
+
+  el.btnToggleNumbers.addEventListener('click', () => {
+    state.showNumbers = !state.showNumbers;
+    board.setShowNumbers(state.showNumbers);
+    renderRoom();
+  });
+
+  el.btnToggleSound.addEventListener('click', () => {
+    const on = sound.toggle();
+    renderRoom();
+    showToast(on ? '已开启落子音效' : '已关闭音效');
+  });
+
+  el.btnConfirmMode.addEventListener('click', () => {
+    state.confirmMode = !state.confirmMode;
+    try {
+      global.localStorage.setItem(CONFIRM_MODE_KEY, state.confirmMode ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    if (!state.confirmMode && state.previewCoord) {
+      state.previewCoord = null;
+      board.setPreview(null);
+    }
+    renderRoom();
+    showToast(state.confirmMode ? '已开启防误触：先点选再确认落子' : '已关闭防误触：点击即落子');
+  });
+
+  el.btnCancelPreview.addEventListener('click', () => {
+    state.previewCoord = null;
+    board.setPreview(null);
+    renderRoom();
+  });
+
+  el.btnConfirmMove.addEventListener('click', () => {
+    if (state.previewCoord) {
+      submitMove(state.previewCoord.row, state.previewCoord.col);
+    }
+  });
+
+  el.btnCancelRequest.addEventListener('click', () => {
+    sendWS({ type: 'cancel_request' });
+  });
+
+  el.btnUndo.addEventListener('click', () => {
+    if (!state.room) return;
+    const { self } = getPlayers();
+    if (
+      state.room.pendingRequest &&
+      state.room.pendingRequest.type === 'undo' &&
+      self &&
+      state.room.pendingRequest.fromPlayerId === self.id
+    ) {
+      sendWS({ type: 'cancel_request' });
+      return;
+    }
+    sendWS({ type: 'request_undo' });
+  });
+
+  el.btnResign.addEventListener('click', () => {
+    openGenericModal({
+      kind: 'resign',
+      title: '确定要认输吗？',
+      desc: '认输后本局立即判负，但随时可以和好友再来一局。',
+      cancelText: '再想想',
+      confirmText: '确认认输',
+      danger: true,
+      onConfirm: () => sendWS({ type: 'resign' }),
+    });
+  });
+
+  function triggerRematch() {
+    if (!state.room) return;
+    const { self } = getPlayers();
+    const req = state.room.pendingRequest;
+    if (req && req.type === 'rematch' && self && req.fromPlayerId !== self.id) {
+      sendWS({ type: 'respond_rematch', accept: true });
+    } else {
+      sendWS({ type: 'request_rematch' });
+    }
+  }
+
+  el.btnRematch.addEventListener('click', triggerRematch);
+  el.btnBannerRematch.addEventListener('click', triggerRematch);
+
+  el.btnEditName.addEventListener('click', () => {
+    const { self } = getPlayers();
+    openGenericModal({
+      kind: 'rename',
+      title: '修改我的昵称',
+      desc: '修改后会立即同步显示在好友的棋盘上。',
+      cancelText: '取消',
+      confirmText: '保存',
+      inputValue: self ? self.nickname : getSavedNickname(),
+      onConfirm: () => {
+        const nextName = el.modalInput.value.trim();
+        if (!nextName) {
+          showToast('昵称不能为空');
+          return;
+        }
+        saveNickname(nextName);
+        el.inputNickname.value = nextName;
+        sendWS({ type: 'update_nickname', nickname: nextName });
+      },
+    });
+  });
+
+  // Generic modal buttons
+  el.modalBtnCancel.addEventListener('click', () => {
+    const handler = state.modalHandlers && state.modalHandlers.onCancel;
+    closeGenericModal();
+    if (handler) handler();
+  });
+
+  el.modalBtnConfirm.addEventListener('click', () => {
+    const handler = state.modalHandlers && state.modalHandlers.onConfirm;
+    closeGenericModal();
+    if (handler) handler();
+  });
+
+  // Invite modal buttons
+  el.btnCloseInviteModal.addEventListener('click', closeInviteModal);
+  el.inviteModal.addEventListener('click', (e) => {
+    if (e.target === el.inviteModal) closeInviteModal();
+  });
+
+  el.btnCopyInviteMsg.addEventListener('click', async () => {
+    if (!state.roomId) return;
+    const ok = await copyText(buildInviteText(state.roomId));
+    showToast(ok ? '已复制邀请文案，快去微信粘贴发给好友！' : '复制失败，请长按上方文字手动复制');
+    if (ok) closeInviteModal();
+  });
+
+  el.btnCopyRoomOnly.addEventListener('click', async () => {
+    if (!state.roomId) return;
+    const ok = await copyText(state.roomId);
+    showToast(ok ? `房间号 ${state.roomId} 已复制` : '复制失败，请手动记录房间号');
+    if (ok) closeInviteModal();
+  });
+
+  // ==================== BOOTSTRAP ====================
+  function bootstrap() {
+    const params = new URLSearchParams(global.location.search);
+    const roomParam = (params.get('room') || '').replace(/\D/g, '').slice(0, 6);
+
+    if (roomParam.length === 6) {
+      const existingToken = loadToken(roomParam);
+      if (existingToken) {
+        // Check whether user already belongs to this room (e.g. refreshed in WeChat)
+        state.inviteRoomFromUrl = roomParam;
+        el.inviteEntryCode.textContent = formatRoomCode(roomParam);
+        el.inviteEntryBox.classList.remove('hidden');
+        el.lobbyStandardActions.classList.add('hidden');
+
+        // Auto-attempt joining/reconnecting seamlessly when returning via own sessionStorage token
+        let hasSessionTabToken = false;
+        try {
+          hasSessionTabToken = Boolean(global.sessionStorage.getItem(tokenKey(roomParam)));
+        } catch {
+          hasSessionTabToken = false;
+        }
+        if (hasSessionTabToken) {
+          state.pendingAction = {
+            type: 'join_room',
+            roomId: roomParam,
+            nickname: getSavedNickname(),
+            playerToken: existingToken,
+          };
+        }
+      } else {
+        state.inviteRoomFromUrl = roomParam;
+        el.inviteEntryCode.textContent = formatRoomCode(roomParam);
+        el.inviteEntryBox.classList.remove('hidden');
+        el.lobbyStandardActions.classList.add('hidden');
+      }
+    }
+
+    connectWS();
+  }
+
+  bootstrap();
+})(window);
