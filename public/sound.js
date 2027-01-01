@@ -2,16 +2,23 @@
 
 (function attachSound(global) {
   const STORAGE_KEY = 'gomoku_sound_enabled';
+  const BGM_STORAGE_KEY = 'gomoku_bgm_enabled';
 
   class SoundEffects {
     constructor() {
       const saved = global.localStorage ? global.localStorage.getItem(STORAGE_KEY) : null;
+      const savedBgm = global.localStorage ? global.localStorage.getItem(BGM_STORAGE_KEY) : null;
       this.enabled = saved === null ? true : saved === '1';
+      this.bgmEnabled = savedBgm === null ? true : savedBgm === '1';
       this.ctx = null;
+
+      this._bgmActive = false;
+      this._bgmTimer = null;
+      this._bgmStep = 0;
     }
 
     unlock() {
-      if (!this.enabled) return;
+      if (!this.enabled && !this.bgmEnabled) return;
       const AudioCtx = global.AudioContext || global.webkitAudioContext;
       if (!AudioCtx) return;
       if (!this.ctx) {
@@ -19,6 +26,9 @@
       }
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
+      }
+      if (this._bgmActive && this.enabled && this.bgmEnabled && !this._bgmTimer) {
+        this._startBgmLoop();
       }
     }
 
@@ -32,8 +42,148 @@
       if (this.enabled) {
         this.unlock();
         this.playNotice();
+        if (this._bgmActive && this.bgmEnabled) {
+          this._startBgmLoop();
+        }
+      } else {
+        this._stopBgmTimer();
       }
       return this.enabled;
+    }
+
+    toggleBgm() {
+      this.bgmEnabled = !this.bgmEnabled;
+      try {
+        global.localStorage.setItem(BGM_STORAGE_KEY, this.bgmEnabled ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      if (this.bgmEnabled && this.enabled && this._bgmActive) {
+        this.unlock();
+        this._startBgmLoop();
+      } else {
+        this._stopBgmTimer();
+      }
+      return this.bgmEnabled;
+    }
+
+    startTempleBgm() {
+      this._bgmActive = true;
+      if (this.enabled && this.bgmEnabled) {
+        this._startBgmLoop();
+      }
+    }
+
+    stopTempleBgm() {
+      this._bgmActive = false;
+      this._stopBgmTimer();
+    }
+
+    pauseTempleBgmForVisibility() {
+      this._stopBgmTimer();
+    }
+
+    resumeTempleBgmForVisibility() {
+      if (this._bgmActive && this.enabled && this.bgmEnabled) {
+        this._startBgmLoop();
+      }
+    }
+
+    _stopBgmTimer() {
+      if (this._bgmTimer) {
+        clearInterval(this._bgmTimer);
+        this._bgmTimer = null;
+      }
+    }
+
+    _startBgmLoop() {
+      if (this._bgmTimer) return;
+      // 32-step mystical Forest Temple marimba & bass loop in D minor pentatonic/Dorian
+      const melody = [
+        293.66, 0, 349.23, 440.0, 523.25, 0, 440.0, 392.0,
+        349.23, 0, 329.63, 293.66, 440.0, 0, 392.0, 0,
+        293.66, 0, 349.23, 440.0, 587.33, 0, 523.25, 440.0,
+        392.0, 0, 349.23, 329.63, 293.66, 0, 0, 0,
+      ];
+      const bass = [
+        146.83, 0, 0, 0, 0, 0, 0, 0,
+        130.81, 0, 0, 0, 0, 0, 0, 0,
+        116.54, 0, 0, 0, 0, 0, 0, 0,
+        110.0,  0, 0, 0, 146.83, 0, 0, 0,
+      ];
+
+      this._bgmTimer = setInterval(() => {
+        if (!this._bgmActive || !this.enabled || !this.bgmEnabled) {
+          this._stopBgmTimer();
+          return;
+        }
+        if (document.visibilityState === 'hidden') return;
+        const ctx = this._ensureContext();
+        if (!ctx || ctx.state !== 'running') return;
+
+        const step = this._bgmStep % melody.length;
+        this._bgmStep = (this._bgmStep + 1) % melody.length;
+        const now = ctx.currentTime;
+
+        // Warm marimba pluck
+        const note = melody[step];
+        if (note > 0) {
+          const osc = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(note, now);
+
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1400, now);
+
+          gain.gain.setValueAtTime(0.0008, now);
+          gain.gain.linearRampToValueAtTime(0.055, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        }
+
+        // Soft warm temple bass pad
+        const bNote = bass[step];
+        if (bNote > 0) {
+          const bOsc = ctx.createOscillator();
+          const bGain = ctx.createGain();
+          bOsc.type = 'sine';
+          bOsc.frequency.setValueAtTime(bNote, now);
+
+          bGain.gain.setValueAtTime(0.0008, now);
+          bGain.gain.linearRampToValueAtTime(0.045, now + 0.08);
+          bGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.15);
+
+          bOsc.connect(bGain);
+          bGain.connect(ctx.destination);
+          bOsc.start(now);
+          bOsc.stop(now + 1.2);
+        }
+
+        // Gentle wooden hand-drum pulse on beats
+        if (step % 4 === 0) {
+          const pOsc = ctx.createOscillator();
+          const pGain = ctx.createGain();
+          pOsc.type = 'sine';
+          pOsc.frequency.setValueAtTime(step % 8 === 0 ? 115 : 155, now);
+          pOsc.frequency.exponentialRampToValueAtTime(52, now + 0.07);
+
+          pGain.gain.setValueAtTime(0.0008, now);
+          pGain.gain.linearRampToValueAtTime(0.028, now + 0.006);
+          pGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+
+          pOsc.connect(pGain);
+          pGain.connect(ctx.destination);
+          pOsc.start(now);
+          pOsc.stop(now + 0.09);
+        }
+      }, 240);
     }
 
     _ensureContext() {
@@ -274,6 +424,32 @@
       gain.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.28);
+    }
+
+    // Heroic celebratory fanfare for Firewater level clear
+    playLevelClear() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+      notes.forEach((freq, idx) => {
+        const start = now + idx * 0.085;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+
+        const dur = idx === notes.length - 1 ? 0.58 : 0.24;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.16, start + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur + 0.02);
+      });
     }
 
     // Soft notification ping for undo/rematch/join

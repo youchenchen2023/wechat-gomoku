@@ -572,7 +572,7 @@
 
       // 6. Sliding move animation drawn above static pieces
       if (this._anim) {
-        const t = Math.min(1, (now - this._anim.start) / this._anim.duration);
+        const t = Math.max(0, Math.min(1, (now - this._anim.start) / this._anim.duration));
         const eased = 1 - Math.pow(1 - t, 3);
         const fromPt = this._coordToPoint(this._anim.fromRow, this._anim.fromCol);
         const toPt = this._coordToPoint(this._anim.toRow, this._anim.toCol);

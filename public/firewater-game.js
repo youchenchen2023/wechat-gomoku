@@ -79,6 +79,7 @@
       this._jumpPressedEdge = false;
       this._deathReported = false;
       this._soloClearedNotified = false;
+      this._celebration = null;
       this._lastSyncAt = 0;
       this._lastFrameAt = 0;
       this._rafId = null;
@@ -119,21 +120,28 @@
         const stageRect = stage.getBoundingClientRect();
         if (stageRect.width <= 0 || stageRect.height <= 0) return;
 
-        let reservedHeight = 2;
-        for (const child of stage.children) {
-          if (child !== parent && !child.classList.contains('hidden')) {
-            reservedHeight += child.getBoundingClientRect().height + 8;
+        const isImmersive = Boolean(
+          stage.closest('.room-view')?.classList.contains('fw-immersive')
+        );
+        let reservedHeight = isImmersive ? 0 : 2;
+        if (!isImmersive) {
+          for (const child of stage.children) {
+            if (child !== parent && !child.classList.contains('hidden')) {
+              reservedHeight += child.getBoundingClientRect().height + 8;
+            }
           }
         }
 
         const aspect = WORLD_W / WORLD_H; // 1.6
-        const availW = Math.min(stageRect.width, 980);
-        const availH = Math.max(180, Math.min(stageRect.height - reservedHeight, 620));
+        const maxW = isImmersive ? stageRect.width : Math.min(stageRect.width, 1480);
+        const maxH = isImmersive
+          ? stageRect.height
+          : Math.max(180, Math.min(stageRect.height - reservedHeight, 920));
 
-        let boxW = availW;
+        let boxW = maxW;
         let boxH = boxW / aspect;
-        if (boxH > availH) {
-          boxH = availH;
+        if (boxH > maxH) {
+          boxH = maxH;
           boxW = boxH * aspect;
         }
 
@@ -227,6 +235,7 @@
     loadLevel(levelIndex, fwState = null, { resetChars = true } = {}) {
       const idx = Math.max(0, Math.min(LEVELS.length - 1, Number(levelIndex) || 0));
       const changedLevel = idx !== this.levelIndex;
+      const prevStatus = this.levelStatus;
       this.levelIndex = idx;
       this.level = LEVELS[idx];
       this.levelStatus = fwState ? fwState.levelStatus || 'playing' : 'playing';
@@ -236,6 +245,12 @@
       this._deathReported = false;
       this._soloClearedNotified = false;
       this.leverCooldowns = {};
+
+      if (this.levelStatus === 'cleared' && prevStatus !== 'cleared') {
+        this.triggerClearCelebration();
+      } else if (this.levelStatus !== 'cleared') {
+        this._celebration = null;
+      }
 
       if (resetChars || changedLevel || this.movers.length === 0) {
         this.chars = {
@@ -323,6 +338,23 @@
       }
     }
 
+    triggerClearCelebration() {
+      const now = performance.now();
+      this._celebration = {
+        start: now,
+        burstsDone: 0,
+      };
+      this.clearInputs();
+      this.chars[1].atDoor = true;
+      this.chars[2].atDoor = true;
+      // Snap celebratory sparkles right out of both doors
+      const fd = this.level.fireDoor;
+      const wd = this.level.waterDoor;
+      this._spawnParticles(fd.x + fd.w / 2, fd.y + 18, '#ff8e3c', 26, 220);
+      this._spawnParticles(wd.x + wd.w / 2, wd.y + 18, '#5cd4ff', 26, 220);
+      this._spawnParticles((fd.x + wd.x + wd.w) / 2, fd.y, '#ffe066', 32, 260);
+    }
+
     _spawnParticles(x, y, color, count = 12, speed = 130) {
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
@@ -334,8 +366,8 @@
           vy: Math.sin(angle) * mag - 40,
           r: 2.5 + Math.random() * 3.5,
           color,
-          life: 0.35 + Math.random() * 0.35,
-          maxLife: 0.7,
+          life: 0.45 + Math.random() * 0.45,
+          maxLife: 0.9,
         });
       }
     }
@@ -346,9 +378,26 @@
         const p = this.particles[i];
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vy += 320 * dt;
+        p.vy += 300 * dt;
         p.life -= dt;
         if (p.life <= 0) this.particles.splice(i, 1);
+      }
+
+      // Staggered celebration fireworks during clear animation
+      if (this._celebration) {
+        const elapsed = Math.max(0, now - this._celebration.start);
+        const burstSchedule = [260, 580, 920, 1320, 1750];
+        while (
+          this._celebration.burstsDone < burstSchedule.length &&
+          elapsed >= burstSchedule[this._celebration.burstsDone]
+        ) {
+          const i = this._celebration.burstsDone;
+          this._celebration.burstsDone += 1;
+          const fx = 180 + ((i * 173) % 600);
+          const fy = 95 + ((i * 67) % 150);
+          const colors = ['#ffe066', '#ff6e40', '#4dd0ff', '#7bf1a8', '#f7aef8'];
+          this._spawnParticles(fx, fy, colors[i % colors.length], 24, 210);
+        }
       }
 
       if (this.levelStatus !== 'playing') return;
@@ -429,7 +478,8 @@
       if (this.soloMode && this.chars[1].atDoor && this.chars[2].atDoor && !this._soloClearedNotified) {
         this._soloClearedNotified = true;
         this.levelStatus = 'cleared';
-        if (this.sound) this.sound.playWin(true);
+        this.triggerClearCelebration();
+        if (this.sound) this.sound.playLevelClear();
         this.onSoloCleared(this.levelIndex);
       }
 
@@ -803,6 +853,44 @@
       this._drawDoor(ctx, this.level.fireDoor, 'fire', this.chars[1].atDoor, t);
       this._drawDoor(ctx, this.level.waterDoor, 'water', this.chars[2].atDoor, t);
 
+      // Celebratory golden temple portal beams & radial light wave when level cleared
+      if (this._celebration) {
+        const cSec = Math.max(0, (now - this._celebration.start) / 1000);
+        const beamAlpha = Math.min(0.65, cSec * 1.4) * (0.82 + Math.sin(t * 8) * 0.18);
+        for (const [door, col] of [
+          [this.level.fireDoor, 'rgba(255, 196, 86,'],
+          [this.level.waterDoor, 'rgba(120, 224, 255,'],
+        ]) {
+          ctx.save();
+          const cx = door.x + door.w / 2;
+          const grad = ctx.createLinearGradient(cx, door.y + door.h, cx, Math.max(0, door.y - 170));
+          grad.addColorStop(0, `${col} ${beamAlpha})`);
+          grad.addColorStop(1, `${col} 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(door.x - 2, door.y + door.h);
+          ctx.lineTo(door.x + door.w + 2, door.y + door.h);
+          ctx.lineTo(door.x + door.w + 28, Math.max(0, door.y - 170));
+          ctx.lineTo(door.x - 28, Math.max(0, door.y - 170));
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Expanding golden shockwave ring during first 1.2s
+        if (cSec < 1.2) {
+          const midX = (this.level.fireDoor.x + this.level.waterDoor.x + this.level.waterDoor.w) / 2;
+          const midY = this.level.fireDoor.y + this.level.fireDoor.h / 2;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(midX, midY, 24 + cSec * 360, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255, 224, 102, ${Math.max(0, (1 - cSec / 1.2) * 0.7)})`;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
       // 3. Elemental Hazards (animated ripples)
       for (const h of this.level.hazards) {
         this._drawHazard(ctx, h, t);
@@ -890,9 +978,33 @@
         this._drawGem(ctx, gem, t);
       }
 
-      // 8. Characters (Fireboy & Watergirl)
-      this._drawCharacter(ctx, this.chars[1], t);
-      this._drawCharacter(ctx, this.chars[2], t);
+      // 8. Characters (Fireboy & Watergirl — joyful portal hop + fade during clear animation!)
+      if (this._celebration) {
+        const cSec = Math.max(0, (now - this._celebration.start) / 1000);
+        const fade = Math.max(0, 1 - Math.max(0, cSec - 0.55) / 0.55);
+        if (fade > 0.02) {
+          const hop = Math.abs(Math.sin(cSec * 12)) * 14 * fade;
+          for (const [col, door] of [[1, this.level.fireDoor], [2, this.level.waterDoor]]) {
+            const ch = this.chars[col];
+            const targetX = door.x + (door.w - ch.w) / 2;
+            const targetY = door.y + door.h - ch.h;
+            const blend = Math.min(1, cSec * 4.5);
+            const drawCh = {
+              ...ch,
+              x: ch.x + (targetX - ch.x) * blend,
+              y: ch.y + (targetY - ch.y) * blend - hop,
+              vx: 0,
+            };
+            ctx.save();
+            ctx.globalAlpha = fade;
+            this._drawCharacter(ctx, drawCh, t);
+            ctx.restore();
+          }
+        }
+      } else {
+        this._drawCharacter(ctx, this.chars[1], t);
+        this._drawCharacter(ctx, this.chars[2], t);
+      }
 
       // 9. Particles
       for (const p of this.particles) {

@@ -172,16 +172,20 @@
 
           <!-- Firewater level & coop info -->
           <div id="firewater-rule-section" class="rule-section hidden">
-            <span class="field-label">选择起始关卡（共 5 关）</span>
-            <div id="lobby-fw-levels" class="fw-level-pills">
-              <button class="fw-level-pill active" type="button" data-level="0">1. 初入神殿</button>
-              <button class="fw-level-pill" type="button" data-level="1">2. 冰火双道</button>
-              <button class="fw-level-pill" type="button" data-level="2">3. 升降机关塔</button>
-              <button class="fw-level-pill" type="button" data-level="3">4. 推箱渡毒沼</button>
-              <button class="fw-level-pill" type="button" data-level="4">5. 神殿终章</button>
+            <span class="field-label">神殿闯关进度（5 关逐关解锁）</span>
+            <div class="fw-journey-preview">
+              <span class="fw-journey-step active">1. 初入神殿</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒2. 冰火双道</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒3. 升降塔</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒4. 推箱沼泽</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒5. 终章</span>
             </div>
             <div class="xiangqi-note fw-rule-note">
-              房主控火娃、好友控冰娃（随时可换角色）；火怕水、冰怕火、双怕绿毒沼，触碰机关合力抵达双门即通关！
+              从第 1 关出发，只有通过前一关才能解锁下一关！房主控火娃、搭档控冰娃，支持一键全屏畅玩。
             </div>
           </div>
 
@@ -287,18 +291,26 @@
 
       <!-- Board Stage -->
       <section class="board-stage">
-        <!-- Firewater Compact HUD (level switcher + gems) -->
+        <!-- Firewater Compact HUD (level switcher + gems + fullscreen) -->
         <div id="fw-hud" class="fw-hud hidden">
           <div class="fw-hud-left">
             <span id="fw-level-title" class="fw-level-title">第 1 关 · 初入神殿</span>
             <span id="fw-gems-counter" class="fw-gems-counter">🔥 0/2 · 💧 0/2</span>
           </div>
-          <div id="fw-hud-levels" class="fw-hud-levels">
-            <button class="fw-mini-lvl active" type="button" data-level="0">1</button>
-            <button class="fw-mini-lvl" type="button" data-level="1">2</button>
-            <button class="fw-mini-lvl" type="button" data-level="2">3</button>
-            <button class="fw-mini-lvl" type="button" data-level="3">4</button>
-            <button class="fw-mini-lvl" type="button" data-level="4">5</button>
+          <div class="fw-hud-right">
+            <div id="fw-hud-levels" class="fw-hud-levels">
+              <button class="fw-mini-lvl active" type="button" data-level="0">1</button>
+              <button class="fw-mini-lvl locked" type="button" data-level="1">🔒2</button>
+              <button class="fw-mini-lvl locked" type="button" data-level="2">🔒3</button>
+              <button class="fw-mini-lvl locked" type="button" data-level="3">🔒4</button>
+              <button class="fw-mini-lvl locked" type="button" data-level="4">🔒5</button>
+            </div>
+            <button id="btn-fw-bgm" class="fw-fs-btn active" type="button" title="背景音乐开关">
+              🎵
+            </button>
+            <button id="btn-fw-fullscreen" class="fw-fs-btn" type="button" title="切换全屏游玩">
+              全屏
+            </button>
           </div>
         </div>
 
@@ -310,6 +322,24 @@
 
           <!-- Dramatic transient Check Stamp for Chinese Chess -->
           <div id="check-callout" class="check-callout hidden" aria-hidden="true">将 军 ！</div>
+
+          <!-- Animated Firewater Level-Clear Celebration Overlay -->
+          <div id="fw-clear-overlay" class="fw-clear-overlay hidden">
+            <div class="fw-clear-card">
+              <div id="fw-clear-medal" class="fw-clear-medal">S</div>
+              <div id="fw-clear-stars" class="fw-clear-stars">
+                <span class="fw-star lit">★</span>
+                <span class="fw-star lit">★</span>
+                <span class="fw-star lit">★</span>
+              </div>
+              <h2 id="fw-clear-title" class="fw-clear-heading">第 1 关通关！</h2>
+              <p id="fw-clear-sub" class="fw-clear-sub">用时 28 秒 · 宝石 4/4</p>
+              <div class="fw-clear-actions">
+                <button id="btn-fw-replay" class="btn btn-secondary" type="button">重玩本关</button>
+                <button id="btn-fw-next" class="btn btn-primary" type="button">下一关 →</button>
+              </div>
+            </div>
+          </div>
 
           <!-- Waiting overlay inside board area -->
           <div id="waiting-overlay" class="board-overlay hidden">
@@ -330,18 +360,6 @@
                 也可以直接点微信右上角 <strong>···</strong> 转发本页给好友
               </p>
             </div>
-          </div>
-        </div>
-
-        <!-- Firewater Level Clear Banner -->
-        <div id="fw-clear-bar" class="result-banner hidden">
-          <div class="result-info">
-            <div id="fw-clear-title" class="result-title">🎉 通关成功！评级 S</div>
-            <div id="fw-clear-sub" class="result-subtitle">第 1 关 · 全部宝石已收集</div>
-          </div>
-          <div class="context-actions">
-            <button id="btn-fw-replay" class="btn btn-secondary btn-sm" type="button">重玩</button>
-            <button id="btn-fw-next" class="btn btn-primary btn-sm" type="button">下一关</button>
           </div>
         </div>
 

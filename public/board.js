@@ -402,7 +402,7 @@
         const pt = this._coordToPoint(move.row, move.col);
         let scale = 1;
         if (this._animMoveKey === `${move.row},${move.col}`) {
-          const t = Math.min(1, (now - this._animStart) / 150);
+          const t = Math.max(0, Math.min(1, (now - this._animStart) / 150));
           scale = 1.14 - 0.14 * (1 - Math.pow(1 - t, 3));
         }
         this._drawStone(ctx, pt.x, pt.y, radius * scale, move.color, 1);

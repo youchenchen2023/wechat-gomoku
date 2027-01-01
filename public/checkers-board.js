@@ -622,10 +622,10 @@
 
       // 5. Animated arcing multi-hop marble
       if (this._anim) {
-        const elapsed = now - this._anim.start;
+        const elapsed = Math.max(0, now - this._anim.start);
         const segCount = this._anim.path.length - 1;
-        const segIdx = Math.min(segCount - 1, Math.floor(elapsed / this._anim.segMs));
-        const segT = Math.min(1, (elapsed - segIdx * this._anim.segMs) / this._anim.segMs);
+        const segIdx = Math.max(0, Math.min(segCount - 1, Math.floor(elapsed / this._anim.segMs)));
+        const segT = Math.max(0, Math.min(1, (elapsed - segIdx * this._anim.segMs) / this._anim.segMs));
         const eased = segT < 0.5 ? 2 * segT * segT : 1 - Math.pow(-2 * segT + 2, 2) / 2;
 
         const p1 = this._axialToPoint(this._anim.path[segIdx].q, this._anim.path[segIdx].r);

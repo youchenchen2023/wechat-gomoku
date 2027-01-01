@@ -125,7 +125,6 @@
     xiangqiRuleNote: document.getElementById('xiangqi-rule-note'),
     checkersRuleSection: document.getElementById('checkers-rule-section'),
     firewaterRuleSection: document.getElementById('firewater-rule-section'),
-    lobbyFwLevels: document.getElementById('lobby-fw-levels'),
     btnRuleRenju: document.getElementById('btn-rule-renju'),
     btnRuleFree: document.getElementById('btn-rule-free'),
     btnCheckersClassic: document.getElementById('btn-checkers-classic'),
@@ -168,8 +167,12 @@
     fwLevelTitle: document.getElementById('fw-level-title'),
     fwGemsCounter: document.getElementById('fw-gems-counter'),
     fwHudLevels: document.getElementById('fw-hud-levels'),
+    btnFwBgm: document.getElementById('btn-fw-bgm'),
+    btnFwFullscreen: document.getElementById('btn-fw-fullscreen'),
     btnFwSoloTry: document.getElementById('btn-fw-solo-try'),
-    fwClearBar: document.getElementById('fw-clear-bar'),
+    fwClearOverlay: document.getElementById('fw-clear-overlay'),
+    fwClearMedal: document.getElementById('fw-clear-medal'),
+    fwClearStars: document.getElementById('fw-clear-stars'),
     fwClearTitle: document.getElementById('fw-clear-title'),
     fwClearSub: document.getElementById('fw-clear-sub'),
     btnFwReplay: document.getElementById('btn-fw-replay'),
@@ -267,8 +270,9 @@
     selectedGameType: 'gomoku',
     selectedRuleMode: 'renju',
     selectedCheckersRule: 'classic',
-    selectedFwLevel: 0,
     fwSoloTry: false,
+    fwSoloCompleted: new Set(),
+    fwFullscreen: false,
     confirmMode: loadConfirmMode(),
     showNumbers: false,
     showForbidden: true,
@@ -279,7 +283,8 @@
     modalHandlers: null,
   };
 
-  document.addEventListener('pointerdown', () => sound.unlock(), { once: true, passive: true });
+  document.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
+  document.addEventListener('keydown', () => sound.unlock(), { passive: true });
 
   // ==================== TOAST & CHECK CALLOUT ====================
   let toastTimer = null;
@@ -353,7 +358,14 @@
       sendWS({ type: 'fw_death', reason });
     },
     onSoloCleared: (idx) => {
-      showToast(`试玩通关第 ${idx + 1} 关！快邀请微信好友一起双人闯关吧！`, 3400);
+      state.fwSoloCompleted.add(idx);
+      const hasNext = idx + 1 < global.FirewaterLevels.LEVELS.length;
+      showToast(
+        hasNext
+          ? `🎉 第 ${idx + 1} 关试玩通关！已解锁第 ${idx + 2} 关`
+          : '🏆 全部 5 关试玩通关！快拉微信好友一起联机吧！',
+        3400
+      );
       renderRoom();
     },
   });
@@ -586,11 +598,14 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      sound.resumeTempleBgmForVisibility();
       if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
         connectWS();
       } else {
         sendWS({ type: 'ping' });
       }
+    } else {
+      sound.pauseTempleBgmForVisibility();
     }
   });
 
@@ -720,7 +735,7 @@
 
       case 'fw_level_cleared':
         syncFirewaterFromRoom(false);
-        sound.playWin(true);
+        sound.playLevelClear();
         showToast(`🎉 恭喜通关「${event.levelName}」！评级 ${event.clearStats?.grade || 'A'}`, 3500);
         break;
 
@@ -896,6 +911,7 @@
   function syncFirewaterFromRoom(resetChars = false) {
     if (!state.room || !isFirewaterRoom()) {
       firewaterGame.stop();
+      sound.stopTempleBgm();
       return;
     }
     const { self, opponent } = getPlayers();
@@ -913,8 +929,10 @@
     });
     if (state.room.status === 'playing' || isSolo) {
       firewaterGame.start();
+      sound.startTempleBgm();
     } else {
       firewaterGame.stop();
+      sound.stopTempleBgm();
       firewaterGame.render();
     }
   }
@@ -935,13 +953,62 @@
     el.fwGemsCounter.textContent = `🔥 ${fireCount}/${totalFire} · 💧 ${waterCount}/${totalWater}`;
   }
 
+  function getFirewaterMaxUnlocked() {
+    if (!state.room || !state.room.firewater) return 0;
+    const total = state.room.firewater.totalLevels || global.FirewaterLevels.LEVELS.length;
+    if (state.room.status === 'waiting' && state.fwSoloTry) {
+      let u = 0;
+      while (u < total - 1 && state.fwSoloCompleted.has(u)) {
+        u += 1;
+      }
+      return u;
+    }
+    return Number(state.room.firewater.maxUnlockedLevel) || 0;
+  }
+
+  function setFirewaterFullscreen(enabled) {
+    const next = Boolean(enabled) && isFirewaterRoom();
+    state.fwFullscreen = next;
+    el.roomView.classList.toggle('fw-immersive', next);
+    el.btnFwFullscreen.classList.toggle('active', next);
+    el.btnFwFullscreen.textContent = next ? '退出全屏' : '全屏';
+
+    // Use native browser Fullscreen API where supported (desktop / Android),
+    // while CSS .fw-immersive handles iOS WeChat WebView seamlessly too.
+    if (next) {
+      if (!document.fullscreenElement && el.roomView.requestFullscreen) {
+        el.roomView.requestFullscreen().catch(() => {});
+      }
+    } else if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+
+    requestAnimationFrame(() => firewaterGame.resize());
+    setTimeout(() => firewaterGame.resize(), 120);
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && state.fwFullscreen) {
+      state.fwFullscreen = false;
+      el.roomView.classList.remove('fw-immersive');
+      el.btnFwFullscreen.classList.remove('active');
+      el.btnFwFullscreen.textContent = '全屏';
+      requestAnimationFrame(() => firewaterGame.resize());
+    }
+  });
+
   function clearCurrentRoomToLobby() {
+    if (state.fwFullscreen) {
+      setFirewaterFullscreen(false);
+    }
     state.roomId = null;
     state.playerId = null;
     state.playerToken = null;
     state.room = null;
     state.fwSoloTry = false;
+    state.fwSoloCompleted.clear();
     firewaterGame.stop();
+    sound.stopTempleBgm();
     clearAllBoardSelections();
     closeGenericModal();
     closeInviteModal();
@@ -1124,26 +1191,61 @@
       const fw = room.firewater;
       if (fw) {
         renderFirewaterHudOnly();
-        const completedSet = new Set(fw.completedLevels || []);
+        const isSolo = room.status === 'waiting' && state.fwSoloTry;
+        const completedSet = isSolo
+          ? state.fwSoloCompleted
+          : new Set(fw.completedLevels || []);
+        const maxUnlocked = getFirewaterMaxUnlocked();
+
         el.fwHudLevels.querySelectorAll('.fw-mini-lvl').forEach((btn) => {
           const idx = Number(btn.dataset.level);
+          const isUnlocked = idx <= maxUnlocked;
+          const isCleared = completedSet.has(idx);
           btn.classList.toggle('active', idx === fw.levelIndex);
-          btn.classList.toggle('cleared', completedSet.has(idx));
+          btn.classList.toggle('cleared', isCleared);
+          btn.classList.toggle('locked', !isUnlocked);
+          if (!isUnlocked) {
+            btn.textContent = `🔒${idx + 1}`;
+          } else if (isCleared) {
+            btn.textContent = `✓${idx + 1}`;
+          } else {
+            btn.textContent = String(idx + 1);
+          }
         });
 
-        const isCleared = fw.levelStatus === 'cleared' || (state.fwSoloTry && firewaterGame.levelStatus === 'cleared');
-        el.fwClearBar.classList.toggle('hidden', !isCleared);
-        if (isCleared) {
+        const isClearedNow =
+          fw.levelStatus === 'cleared' || (isSolo && firewaterGame.levelStatus === 'cleared');
+        el.fwClearOverlay.classList.toggle('hidden', !isClearedNow);
+        if (isClearedNow) {
           const stats = fw.clearStats;
-          const sec = stats ? Math.max(1, Math.round(stats.elapsedMs / 1000)) : 0;
-          el.fwClearTitle.textContent = stats
-            ? `🎉 第 ${fw.levelIndex + 1} 关通关！评级 ${stats.grade}`
-            : `🎉 第 ${fw.levelIndex + 1} 关试玩通关！`;
-          el.fwClearSub.textContent = stats
-            ? `用时 ${sec} 秒 · 宝石 ${stats.collectedCount}/${stats.totalGems}`
-            : '邀请微信好友一起双人默契闯关吧！';
           const hasNext = fw.levelIndex + 1 < fw.totalLevels;
+          const grade = stats ? stats.grade : 'S';
+          const starCount = grade === 'S' ? 3 : grade === 'A' ? 2 : 1;
+
+          el.fwClearMedal.textContent = hasNext ? grade : '🏆';
+          el.fwClearStars.querySelectorAll('.fw-star').forEach((star, i) => {
+            star.classList.toggle('lit', i < starCount);
+          });
+
+          if (!hasNext) {
+            el.fwClearTitle.textContent = '🎉 全部 5 关完美通关！';
+          } else {
+            el.fwClearTitle.textContent = `第 ${fw.levelIndex + 1} 关通关！`;
+          }
+
+          if (stats) {
+            const sec = Math.max(1, Math.round(stats.elapsedMs / 1000));
+            el.fwClearSub.textContent = `用时 ${sec} 秒 · 收集宝石 ${stats.collectedCount}/${stats.totalGems}${hasNext ? ` · 已解锁第 ${fw.levelIndex + 2} 关` : ''}`;
+          } else {
+            el.fwClearSub.textContent = hasNext
+              ? `试玩通关！已解锁第 ${fw.levelIndex + 2} 关`
+              : '全部 5 关试玩通关！快邀好友联机挑战吧！';
+          }
+
           el.btnFwNext.classList.toggle('hidden', !hasNext);
+          if (hasNext) {
+            el.btnFwNext.textContent = `进入第 ${fw.levelIndex + 2} 关 →`;
+          }
         }
       }
 
@@ -1158,7 +1260,7 @@
       el.swapBar.classList.add('hidden');
       el.resultBanner.classList.add('hidden');
     } else if (xiangqiMode) {
-      el.fwClearBar.classList.add('hidden');
+      el.fwClearOverlay.classList.add('hidden');
       xiangqiBoard.setShowHints(state.showMoveHints);
       xiangqiBoard.setState({
         board: room.board,
@@ -1172,7 +1274,7 @@
       el.confirmMoveBar.classList.add('hidden');
       el.swapBar.classList.add('hidden');
     } else if (checkersMode) {
-      el.fwClearBar.classList.add('hidden');
+      el.fwClearOverlay.classList.add('hidden');
       checkersBoard.setShowHints(state.showMoveHints);
       checkersBoard.setState({
         board: room.board,
@@ -1184,7 +1286,7 @@
       el.confirmMoveBar.classList.add('hidden');
       el.swapBar.classList.add('hidden');
     } else {
-      el.fwClearBar.classList.add('hidden');
+      el.fwClearOverlay.classList.add('hidden');
       const isTengenGuide = Boolean(isRenju && room.moves.length === 0 && myTurn);
       gomokuBoard.setShowForbidden(isRenju && state.showForbidden);
       gomokuBoard.setState({
@@ -1404,6 +1506,11 @@
     el.btnConfirmMode.classList.toggle('active-state', state.confirmMode);
     el.iconSoundOn.classList.toggle('hidden', !sound.enabled);
     el.iconSoundOff.classList.toggle('hidden', sound.enabled);
+    if (el.btnFwBgm) {
+      const bgmOn = sound.enabled && sound.bgmEnabled;
+      el.btnFwBgm.classList.toggle('active', bgmOn);
+      el.btnFwBgm.textContent = bgmOn ? '🎵' : '🔇';
+    }
 
     const visibleButtons = Array.from(document.querySelectorAll('.action-bar .action-btn')).filter(
       (b) => !b.classList.contains('hidden')
@@ -1598,15 +1705,6 @@
   el.btnCheckersClassic.addEventListener('click', () => setCheckersRule('classic'));
   el.btnCheckersSuper.addEventListener('click', () => setCheckersRule('super'));
 
-  el.lobbyFwLevels.addEventListener('click', (e) => {
-    const btn = e.target.closest('.fw-level-pill');
-    if (!btn) return;
-    state.selectedFwLevel = Number(btn.dataset.level) || 0;
-    el.lobbyFwLevels.querySelectorAll('.fw-level-pill').forEach((b) => {
-      b.classList.toggle('active', b === btn);
-    });
-  });
-
   el.btnCreateRoom.addEventListener('click', () => {
     const nickname = el.inputNickname.value.trim();
     saveNickname(nickname);
@@ -1619,7 +1717,6 @@
       nickname,
       gameType: state.selectedGameType,
       ruleMode,
-      levelIndex: state.selectedFwLevel,
     });
   });
 
@@ -1961,10 +2058,32 @@
     renderRoom();
   });
 
+  el.btnFwBgm.addEventListener('click', () => {
+    const on = sound.toggleBgm();
+    renderRoom();
+    showToast(on ? '已开启神殿背景音乐 🎵' : '已关闭背景音乐');
+  });
+
+  el.btnFwFullscreen.addEventListener('click', () => {
+    setFirewaterFullscreen(!state.fwFullscreen);
+  });
+
+  global.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && state.fwFullscreen) {
+      setFirewaterFullscreen(false);
+    }
+  });
+
   el.fwHudLevels.addEventListener('click', (e) => {
     const btn = e.target.closest('.fw-mini-lvl');
     if (!btn) return;
     const idx = Number(btn.dataset.level) || 0;
+    const maxUnlocked = getFirewaterMaxUnlocked();
+    if (idx > maxUnlocked) {
+      showToast(`请先通过第 ${maxUnlocked + 1} 关，才能解锁第 ${idx + 1} 关！`);
+      return;
+    }
+
     if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
       firewaterGame.loadLevel(idx, null, { resetChars: true });
       if (state.room.firewater) {

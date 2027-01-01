@@ -58,10 +58,17 @@ test('All 5 Firewater levels have valid geometry, spawns, doors, triggers, and g
   }
 });
 
-test('Firewater grade calculation distinguishes S, A, and B ratings', () => {
+test('Firewater grade calculation and sequential level unlock progression', () => {
   const meta = fw.getLevelMeta(0);
   const allGems = Array.from(meta.gemIds);
   assert.equal(fw.computeClearGrade(allGems, meta, 28000), 'S');
   assert.equal(fw.computeClearGrade(allGems, meta, 70000), 'A');
   assert.equal(fw.computeClearGrade(allGems.slice(0, 2), meta, 20000), 'B');
+
+  assert.equal(fw.computeMaxUnlockedLevel([]), 0);
+  assert.equal(fw.computeMaxUnlockedLevel([0]), 1);
+  assert.equal(fw.computeMaxUnlockedLevel([0, 1]), 2);
+  // Clearing out-of-order cannot skip an uncleared prerequisite
+  assert.equal(fw.computeMaxUnlockedLevel([2]), 0);
+  assert.equal(fw.computeMaxUnlockedLevel([0, 1, 2, 3, 4]), 4);
 });

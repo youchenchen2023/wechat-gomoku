@@ -484,7 +484,7 @@ test('Chinese Checkers multiplayer lifecycle: create, join, jump move, undo, rem
   }
 });
 
-test('Fireboy & Watergirl co-op lifecycle: sync relay, gem, lever, death reset, dual-door clear, next level, role swap', async () => {
+test('Fireboy & Watergirl co-op lifecycle: sequential lock, sync relay, gem, lever, death reset, dual-door clear, unlock next level, role swap', async () => {
   const app = createApp({ heartbeatMs: 0, cleanupIntervalMs: 0 });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const { port } = app.server.address();
@@ -497,11 +497,12 @@ test('Fireboy & Watergirl co-op lifecycle: sync relay, gem, lever, death reset, 
     c1 = await createTestClient(wsUrl);
     c2 = await createTestClient(wsUrl);
 
-    // Create Level 2 room (has lever, crate, gems)
-    c1.send({ type: 'create_room', nickname: '小火', gameType: 'firewater', levelIndex: 1 });
+    // Always starts at Level 1 (index 0) even if levelIndex is passed
+    c1.send({ type: 'create_room', nickname: '小火', gameType: 'firewater', levelIndex: 3 });
     const j1 = await c1.next((m) => m.type === 'joined');
     assert.equal(j1.state.gameType, 'firewater');
-    assert.equal(j1.state.firewater.levelIndex, 1);
+    assert.equal(j1.state.firewater.levelIndex, 0);
+    assert.equal(j1.state.firewater.maxUnlockedLevel, 0);
 
     const summaryRes = await fetch(`http://127.0.0.1:${port}/api/room/${j1.roomId}`);
     const summary = await summaryRes.json();
@@ -511,58 +512,80 @@ test('Fireboy & Watergirl co-op lifecycle: sync relay, gem, lever, death reset, 
     await c2.next((m) => m.type === 'joined');
     await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
 
-    // 1. Peer position + crate relay
+    // 1. Attempting to skip to Level 2 before clearing Level 1 MUST be rejected!
+    c1.send({ type: 'fw_select_level', levelIndex: 1 });
+    const lockedErr = await c1.next((m) => m.type === 'error');
+    assert.equal(lockedErr.code, 'LEVEL_LOCKED');
+
+    // 2. Peer position relay & Gem collection on Level 1
     c1.send({
       type: 'fw_state',
-      x: 150.5,
-      y: 506,
+      x: 325,
+      y: 508,
       vx: 225,
       vy: 0,
       facing: 1,
       onGround: true,
       atDoor: false,
-      crates: { crate_1: { x: 465, y: 218 } },
     });
     const peerMsg = await c2.next((m) => m.type === 'fw_peer');
     assert.equal(peerMsg.color, 1);
-    assert.equal(peerMsg.x, 150.5);
-    assert.equal(peerMsg.crates.crate_1.x, 465);
+    assert.equal(peerMsg.x, 325);
 
-    // 2. Gem collection sync
-    c1.send({ type: 'fw_gem', gemId: 'l2_f1' });
+    c1.send({ type: 'fw_gem', gemId: 'l1_f1' });
     const g1 = await c1.next((m) => m.type === 'fw_event' && m.kind === 'gem');
     const g2 = await c2.next((m) => m.type === 'fw_event' && m.kind === 'gem');
     assert.equal(g1.firewater.fireGems, 1);
     assert.equal(g2.firewater.fireGems, 1);
 
-    // 3. Lever toggle sync
-    c2.send({ type: 'fw_lever', leverId: 'lev_water_bridge' });
-    const l1 = await c1.next((m) => m.type === 'fw_event' && m.kind === 'lever');
-    await c2.next((m) => m.type === 'fw_event' && m.kind === 'lever');
-    assert.equal(l1.active, true);
-
-    // 4. Hazard death restarts level cleanly
+    // 3. Hazard death restarts Level 1 cleanly
     c2.send({ type: 'fw_death', reason: 'lava' });
     const d1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_restarted');
     await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_restarted');
     assert.equal(d1.state.firewater.fireGems, 0);
     assert.equal(d1.state.firewater.deaths, 1);
 
-    // 5. Both reach exit doors -> level cleared!
-    c1.send({ type: 'fw_state', x: 786, y: 144, vx: 0, vy: 0, facing: 1, onGround: true, atDoor: true });
+    // 4. Both reach Level 1 exit doors -> level cleared & Level 2 (index 1) unlocked!
+    c1.send({ type: 'fw_state', x: 780, y: 218, vx: 0, vy: 0, facing: 1, onGround: true, atDoor: true });
     await c2.next((m) => m.type === 'fw_peer');
-    c2.send({ type: 'fw_state', x: 858, y: 144, vx: 0, vy: 0, facing: 1, onGround: true, atDoor: true });
+    c2.send({ type: 'fw_state', x: 854, y: 218, vx: 0, vy: 0, facing: 1, onGround: true, atDoor: true });
     const clr1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_cleared');
     const clr2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_cleared');
     assert.equal(clr1.state.firewater.levelStatus, 'cleared');
-    assert.ok(clr2.state.firewater.completedLevels.includes(1));
+    assert.equal(clr1.state.firewater.maxUnlockedLevel, 1);
+    assert.ok(clr2.state.firewater.completedLevels.includes(0));
 
-    // 6. Switch level & swap Fireboy/Watergirl roles
+    // Level 3 is still locked!
     c1.send({ type: 'fw_select_level', levelIndex: 2 });
-    const lvl3 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_changed');
-    await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_changed');
-    assert.equal(lvl3.state.firewater.levelIndex, 2);
+    const locked3 = await c1.next((m) => m.type === 'error');
+    assert.equal(locked3.code, 'LEVEL_LOCKED');
 
+    // Level 2 is now unlocked -> advance and test lever + crate relay on Level 2
+    c1.send({ type: 'fw_select_level', levelIndex: 1 });
+    const lvl2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_changed');
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_changed');
+    assert.equal(lvl2.state.firewater.levelIndex, 1);
+
+    c1.send({
+      type: 'fw_state',
+      x: 280,
+      y: 218,
+      vx: 100,
+      vy: 0,
+      facing: 1,
+      onGround: true,
+      atDoor: false,
+      crates: { crate_1: { x: 465, y: 218 } },
+    });
+    const cratePeer = await c2.next((m) => m.type === 'fw_peer');
+    assert.equal(cratePeer.crates.crate_1.x, 465);
+
+    c2.send({ type: 'fw_lever', leverId: 'lev_water_bridge' });
+    const l1 = await c1.next((m) => m.type === 'fw_event' && m.kind === 'lever');
+    await c2.next((m) => m.type === 'fw_event' && m.kind === 'lever');
+    assert.equal(l1.active, true);
+
+    // 5. Role swap
     c2.send({ type: 'fw_swap_roles' });
     const swapped1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_roles_swapped');
     await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_roles_swapped');

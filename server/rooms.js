@@ -329,8 +329,7 @@ class RoomManager {
             ? null
             : createEmptyBoard();
 
-    const initialLevel = gameType === GAME_FIREWATER ? firewater.clampLevelIndex(payload.levelIndex) : 0;
-
+    // Firewater rooms always begin at Level 1 (index 0) and unlock sequentially
     const room = {
       id: roomId,
       gameType,
@@ -341,7 +340,7 @@ class RoomManager {
       swapResolved: false,
       swappedThisRound: false,
       board: initialBoard,
-      fw: gameType === GAME_FIREWATER ? firewater.createInitialFirewaterState(initialLevel) : null,
+      fw: gameType === GAME_FIREWATER ? firewater.createInitialFirewaterState(0) : null,
       moves: [],
       turn: 1,
       inCheck: false,
@@ -1184,6 +1183,7 @@ class RoomManager {
         room.fw.completedLevels.push(room.fw.levelIndex);
         room.fw.completedLevels.sort((a, b) => a - b);
       }
+      room.fw.maxUnlockedLevel = firewater.computeMaxUnlockedLevel(room.fw.completedLevels);
       room.fw.clearStats = {
         elapsedMs,
         grade,
@@ -1310,6 +1310,16 @@ class RoomManager {
     if (room.gameType !== GAME_FIREWATER || !room.fw) return;
 
     const nextIdx = firewater.clampLevelIndex(payload.levelIndex);
+    const maxUnlocked = firewater.computeMaxUnlockedLevel(room.fw.completedLevels);
+    if (nextIdx > maxUnlocked) {
+      this._sendError(
+        ws,
+        'LEVEL_LOCKED',
+        `请先通过第 ${maxUnlocked + 1} 关，才能解锁第 ${nextIdx + 1} 关`
+      );
+      return;
+    }
+
     const completed = room.fw.completedLevels;
     room.fw = firewater.createInitialFirewaterState(nextIdx, completed);
     room.round = nextIdx + 1;

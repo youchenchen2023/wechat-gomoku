@@ -11,6 +11,15 @@ function clampLevelIndex(raw) {
   return Math.min(LEVELS.length - 1, n);
 }
 
+function computeMaxUnlockedLevel(completedLevels = []) {
+  const cleared = new Set(completedLevels);
+  let unlocked = 0;
+  while (unlocked < LEVELS.length - 1 && cleared.has(unlocked)) {
+    unlocked += 1;
+  }
+  return unlocked;
+}
+
 function getLevelMeta(levelIndex) {
   const idx = clampLevelIndex(levelIndex);
   const lvl = LEVELS[idx];
@@ -31,10 +40,13 @@ function getLevelMeta(levelIndex) {
 }
 
 function createInitialFirewaterState(levelIndex = 0, completedLevels = []) {
-  const idx = clampLevelIndex(levelIndex);
+  const completed = Array.from(new Set(completedLevels)).sort((a, b) => a - b);
+  const maxUnlockedLevel = computeMaxUnlockedLevel(completed);
+  const idx = Math.min(clampLevelIndex(levelIndex), maxUnlockedLevel);
   return {
     levelIndex: idx,
     totalLevels: LEVELS.length,
+    maxUnlockedLevel,
     startedAt: Date.now(),
     collectedGems: [],
     levers: {},
@@ -42,7 +54,7 @@ function createInitialFirewaterState(levelIndex = 0, completedLevels = []) {
     deaths: 0,
     levelStatus: 'playing', // 'playing' | 'cleared'
     clearStats: null,
-    completedLevels: Array.from(new Set(completedLevels)),
+    completedLevels: completed,
     atDoor: { 1: false, 2: false },
     lastLeverToggleAt: {},
   };
@@ -70,6 +82,7 @@ function serializeFirewaterState(fw) {
   return {
     levelIndex: meta.index,
     totalLevels: LEVELS.length,
+    maxUnlockedLevel: computeMaxUnlockedLevel(fw.completedLevels),
     levelName: meta.name,
     levelSubtitle: meta.subtitle,
     collectedGems: fw.collectedGems.slice(),
@@ -93,6 +106,7 @@ module.exports = {
   WATER,
   LEVEL_COUNT: LEVELS.length,
   clampLevelIndex,
+  computeMaxUnlockedLevel,
   getLevelMeta,
   createInitialFirewaterState,
   computeClearGrade,

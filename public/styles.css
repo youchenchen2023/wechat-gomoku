@@ -356,29 +356,31 @@ body {
   min-width: 0;
 }
 
-.fw-level-pills {
+.fw-journey-preview {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
   margin-bottom: 10px;
 }
 
-.fw-level-pill {
-  border: 1.5px solid var(--border-soft);
-  background: #fffdf9;
-  color: var(--ink-secondary);
+.fw-journey-step {
+  padding: 4px 8px;
   border-radius: 999px;
-  padding: 5px 10px;
-  font-size: 12px;
+  background: rgba(112, 82, 46, 0.08);
+  color: var(--ink-muted);
+  font-size: 11.5px;
   font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
 }
 
-.fw-level-pill.active {
+.fw-journey-step.active {
   background: var(--accent-jade);
-  border-color: var(--accent-jade);
   color: #ffffff;
+}
+
+.fw-journey-arrow {
+  color: var(--ink-muted);
+  font-size: 11px;
 }
 
 .fw-rule-note {
@@ -922,7 +924,7 @@ body {
 /* Firewater HUD & Multi-Touch Arcade Pad */
 .fw-hud {
   width: 100%;
-  max-width: 980px;
+  max-width: 1480px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -932,6 +934,7 @@ body {
   background: var(--bg-surface);
   border: 1px solid var(--border-soft);
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .fw-hud-left {
@@ -940,6 +943,13 @@ body {
   gap: 10px;
   min-width: 0;
   flex-wrap: wrap;
+}
+
+.fw-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .fw-level-title {
@@ -961,16 +971,18 @@ body {
 }
 
 .fw-mini-lvl {
-  width: 26px;
+  min-width: 28px;
   height: 26px;
+  padding: 0 6px;
   border-radius: 8px;
   border: 1px solid var(--border-soft);
   background: #fffdf9;
   color: var(--ink-secondary);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .fw-mini-lvl.active {
@@ -985,6 +997,138 @@ body {
   color: var(--accent-jade);
 }
 
+.fw-mini-lvl.locked {
+  background: rgba(112, 82, 46, 0.08);
+  border-color: rgba(112, 82, 46, 0.14);
+  color: var(--ink-muted);
+  opacity: 0.72;
+}
+
+.fw-fs-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-jade);
+  background: rgba(36, 120, 88, 0.1);
+  color: var(--accent-jade);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fw-fs-btn.active {
+  background: var(--accent-jade);
+  color: #ffffff;
+}
+
+/* Animated Firewater Level-Clear Celebration Overlay */
+.fw-clear-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: 10px;
+  background: radial-gradient(circle at center, rgba(24, 34, 26, 0.42) 0%, rgba(12, 18, 14, 0.76) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  animation: fwClearFadeIn 0.35s ease 0.45s both;
+}
+
+@keyframes fwClearFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.fw-clear-card {
+  width: 100%;
+  max-width: 310px;
+  background: linear-gradient(180deg, #fffdf7 0%, #f7ebd4 100%);
+  border: 2px solid #e3a73b;
+  border-radius: 20px;
+  padding: 20px 18px 16px;
+  text-align: center;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45), 0 0 28px rgba(246, 194, 72, 0.35);
+  animation: fwClearCardPop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.5s both;
+}
+
+@keyframes fwClearCardPop {
+  0% { opacity: 0; transform: scale(0.65) translateY(24px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.fw-clear-medal {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #fff2a6 0%, #f3b533 55%, #c97a16 100%);
+  border: 3px solid #fff7d6;
+  color: #5c2c04;
+  font-size: 32px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(212, 138, 22, 0.48);
+  animation: fwMedalBounce 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) 0.72s both;
+}
+
+@keyframes fwMedalBounce {
+  0% { transform: scale(0) rotate(-30deg); }
+  70% { transform: scale(1.16) rotate(8deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.fw-clear-stars {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.fw-star {
+  font-size: 24px;
+  color: #d6c8b0;
+  display: inline-block;
+}
+
+.fw-star.lit {
+  color: #f0a81c;
+  text-shadow: 0 2px 8px rgba(240, 168, 28, 0.5);
+  animation: fwStarPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.fw-star.lit:nth-child(1) { animation-delay: 0.78s; }
+.fw-star.lit:nth-child(2) { animation-delay: 0.92s; }
+.fw-star.lit:nth-child(3) { animation-delay: 1.06s; }
+
+@keyframes fwStarPop {
+  0% { opacity: 0; transform: scale(0.2) rotate(-25deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+.fw-clear-heading {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.fw-clear-sub {
+  margin: 6px 0 14px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.fw-clear-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 .fw-solo-btn {
   margin-top: 8px;
   font-size: 13.5px;
@@ -992,7 +1136,7 @@ body {
 
 .fw-touch-pad {
   width: 100%;
-  max-width: 980px;
+  max-width: 1480px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1064,9 +1208,109 @@ body {
 /* Wider room layout on desktop for widescreen 16:10 Firewater game */
 @media (min-width: 860px) and (min-height: 540px) {
   .room-view.firewater-room {
-    max-width: 1320px;
-    grid-template-columns: minmax(0, 1fr) 270px;
+    max-width: min(98vw, 1560px);
+    grid-template-columns: minmax(0, 1fr) 248px;
+    gap: 10px 16px;
+    padding: 10px 14px;
   }
+}
+
+/* True Fullscreen / Immersive Viewport Mode (works on Desktop AND iOS WeChat WebView!) */
+.room-view.fw-immersive {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 900 !important;
+  max-width: none !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: #131914 !important;
+}
+
+.room-view.fw-immersive .room-topbar,
+.room-view.fw-immersive #opponent-card,
+.room-view.fw-immersive #self-card,
+.room-view.fw-immersive .action-bar {
+  display: none !important;
+}
+
+.room-view.fw-immersive .board-stage {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  justify-content: center;
+  align-items: center;
+}
+
+.room-view.fw-immersive .board-frame {
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.room-view.fw-immersive #firewater-canvas {
+  border-radius: 0;
+}
+
+.room-view.fw-immersive .fw-hud {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: calc(100vw - 16px);
+  z-index: 920;
+  background: rgba(18, 26, 20, 0.78);
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+}
+
+.room-view.fw-immersive .fw-level-title {
+  color: #f6efe2;
+}
+
+.room-view.fw-immersive .fw-gems-counter {
+  color: #d8d0c0;
+}
+
+.room-view.fw-immersive .fw-mini-lvl:not(.active) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #e2dcd0;
+}
+
+.room-view.fw-immersive .fw-mini-lvl.locked {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.room-view.fw-immersive .fw-touch-pad {
+  position: fixed;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 14px;
+  right: 14px;
+  width: auto;
+  max-width: none;
+  z-index: 920;
+  pointer-events: none;
+}
+
+.room-view.fw-immersive .fw-dpad,
+.room-view.fw-immersive .fw-jump-btn,
+.room-view.fw-immersive #btn-fw-solo-switch {
+  pointer-events: auto;
+}
+
+.room-view.fw-immersive .fw-pad-btn {
+  opacity: 0.78;
+}
+
+.room-view.fw-immersive .fw-kbd-hint {
+  color: rgba(255, 255, 255, 0.6);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 
 .check-callout {
