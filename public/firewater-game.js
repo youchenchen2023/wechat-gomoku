@@ -73,6 +73,10 @@
       this.levers = {};
       this.buttonStates = {};
       this.leverCooldowns = {};
+      this.portalCooldowns = {};
+      this.springBounceAt = {};
+      this.conveyorOffsets = {};
+      this._lastWindSfxAt = 0;
       this.particles = [];
 
       this.input = { left: false, right: false, jump: false };
@@ -117,26 +121,34 @@
 
       const stage = parent.parentElement;
       if (stage) {
-        const stageRect = stage.getBoundingClientRect();
-        if (stageRect.width <= 0 || stageRect.height <= 0) return;
+        // Use clientWidth/clientHeight so CSS 90deg landscape rotation preserves exact local dimensions
+        const stageW = stage.clientWidth;
+        const stageH = stage.clientHeight;
+        if (stageW <= 0 || stageH <= 0) return;
 
+        const roomView = stage.closest('.room-view');
+        const isMobileNativeLandscape =
+          global.innerHeight <= 540 && global.innerWidth > global.innerHeight;
         const isImmersive = Boolean(
-          stage.closest('.room-view')?.classList.contains('fw-immersive')
+          roomView?.classList.contains('fw-immersive') ||
+          roomView?.classList.contains('fw-landscape-rot') ||
+          isMobileNativeLandscape
         );
+
         let reservedHeight = isImmersive ? 0 : 2;
         if (!isImmersive) {
           for (const child of stage.children) {
             if (child !== parent && !child.classList.contains('hidden')) {
-              reservedHeight += child.getBoundingClientRect().height + 8;
+              reservedHeight += child.offsetHeight + 8;
             }
           }
         }
 
         const aspect = WORLD_W / WORLD_H; // 1.6
-        const maxW = isImmersive ? stageRect.width : Math.min(stageRect.width, 1480);
+        const maxW = isImmersive ? stageW : Math.min(stageW, 1480);
         const maxH = isImmersive
-          ? stageRect.height
-          : Math.max(180, Math.min(stageRect.height - reservedHeight, 920));
+          ? stageH
+          : Math.max(180, Math.min(stageH - reservedHeight, 920));
 
         let boxW = maxW;
         let boxH = boxW / aspect;
@@ -153,10 +165,9 @@
         }
       }
 
-      const rect = this.canvas.getBoundingClientRect();
-      const w = Math.floor(rect.width);
-      const h = Math.floor(rect.height);
-      if (w < 160 || h < 100) return;
+      const w = Math.floor(this.canvas.clientWidth);
+      const h = Math.floor(this.canvas.clientHeight);
+      if (w < 140 || h < 90) return;
 
       const dpr = Math.min(global.devicePixelRatio || 1, 2.5);
       if (w === this.width && h === this.height && dpr === this.dpr && this._bgCache) {
@@ -245,6 +256,9 @@
       this._deathReported = false;
       this._soloClearedNotified = false;
       this.leverCooldowns = {};
+      this.portalCooldowns = {};
+      this.springBounceAt = {};
+      this.conveyorOffsets = {};
 
       if (this.levelStatus === 'cleared' && prevStatus !== 'cleared') {
         this.triggerClearCelebration();
@@ -263,6 +277,7 @@
           y: m.restY,
           dx: 0,
           dy: 0,
+          _phase: 0,
         }));
         this.crates = this.level.crates.map((c) => {
           const saved = fwState && fwState.crates && fwState.crates[c.id];
@@ -372,6 +387,25 @@
       }
     }
 
+    _isTriggerActive(tid) {
+      return Boolean(this.buttonStates[tid]) || Boolean(this.levers[tid]);
+    }
+
+    _areTriggersSatisfied(triggers, requireAll = false, defaultWhenEmpty = true) {
+      if (!triggers || triggers.length === 0) return defaultWhenEmpty;
+      return requireAll
+        ? triggers.every((tid) => this._isTriggerActive(tid))
+        : triggers.some((tid) => this._isTriggerActive(tid));
+    }
+
+    _getConveyorSpeed(conv) {
+      const reversed =
+        conv.reverseTriggers &&
+        conv.reverseTriggers.length > 0 &&
+        conv.reverseTriggers.some((tid) => this._isTriggerActive(tid));
+      return reversed ? -conv.speed : conv.speed;
+    }
+
     _update(dt, now) {
       // Update particles even when cleared
       for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -420,29 +454,45 @@
       }
       this.buttonStates = pressedButtons;
 
-      // 2. Move mechanical elevators, bridges & gates smoothly
+      // 2. Move mechanical elevators, bridges, patrolling rune platforms & dual-lock gates
       for (const mover of this.movers) {
-        const isActive = mover.triggers.some(
-          (tid) => Boolean(pressedButtons[tid]) || Boolean(this.levers[tid])
-        );
-        const targetX = isActive ? mover.activeX : mover.restX;
-        const targetY = isActive ? mover.activeY : mover.restY;
-        const dxTotal = targetX - mover.x;
-        const dyTotal = targetY - mover.y;
-        const dist = Math.hypot(dxTotal, dyTotal);
-        const maxStep = mover.speed * dt;
         const prevX = mover.x;
         const prevY = mover.y;
 
-        if (dist <= maxStep || dist === 0) {
-          mover.x = targetX;
-          mover.y = targetY;
+        if (mover.oscillate) {
+          const running = this._areTriggersSatisfied(mover.triggers, Boolean(mover.requireAll), true);
+          if (running) {
+            const period = mover.period || 4.5;
+            mover._phase = (mover._phase || 0) + (dt / period) * Math.PI * 2;
+            const u = 0.5 - 0.5 * Math.cos(mover._phase);
+            mover.x = mover.restX + (mover.activeX - mover.restX) * u;
+            mover.y = mover.restY + (mover.activeY - mover.restY) * u;
+          }
         } else {
-          mover.x += (dxTotal / dist) * maxStep;
-          mover.y += (dyTotal / dist) * maxStep;
+          const isActive = this._areTriggersSatisfied(mover.triggers, Boolean(mover.requireAll), false);
+          const targetX = isActive ? mover.activeX : mover.restX;
+          const targetY = isActive ? mover.activeY : mover.restY;
+          const dxTotal = targetX - mover.x;
+          const dyTotal = targetY - mover.y;
+          const dist = Math.hypot(dxTotal, dyTotal);
+          const maxStep = mover.speed * dt;
+
+          if (dist <= maxStep || dist === 0) {
+            mover.x = targetX;
+            mover.y = targetY;
+          } else {
+            mover.x += (dxTotal / dist) * maxStep;
+            mover.y += (dyTotal / dist) * maxStep;
+          }
         }
         mover.dx = mover.x - prevX;
         mover.dy = mover.y - prevY;
+      }
+
+      // 2.5 Advance animated conveyor belt scroll offsets
+      for (const conv of this.level.conveyors || []) {
+        const spd = this._getConveyorSpeed(conv);
+        this.conveyorOffsets[conv.id] = (this.conveyorOffsets[conv.id] || 0) + spd * dt;
       }
 
       // 3. Simulate locally controlled character(s)
@@ -451,9 +501,9 @@
       this._stepLocalCharacter(ch, dt, now);
 
       if (this.soloMode) {
-        // Also apply gravity / elevator riding to the idle partner in solo preview
+        // Also apply gravity / elevator riding / wind fans to the idle partner in solo preview
         const other = this.chars[controlled === 1 ? 2 : 1];
-        this._stepIdleCharacter(other, dt);
+        this._stepIdleCharacter(other, dt, now);
       } else {
         // Smooth remote partner interpolation
         const peer = this.chars[controlled === 1 ? 2 : 1];
@@ -464,11 +514,11 @@
           peer.vx = peer.targetVx;
           peer.vy = peer.targetVy;
         } else {
-          this._stepIdleCharacter(peer, dt);
+          this._stepIdleCharacter(peer, dt, now);
         }
       }
 
-      // 4. Simulate crate gravity
+      // 4. Simulate crate gravity & conveyor riding
       this._stepCratesGravity(dt);
 
       // 5. Check gems, levers, hazards & exit doors for controlled character
@@ -504,14 +554,62 @@
     }
 
     _getAllSolidRects(excludeCrateId = null) {
-      const rects = [...this.level.solids, ...this.movers];
+      const rects = [...this.level.solids, ...this.movers, ...(this.level.conveyors || [])];
       for (const c of this.crates) {
         if (c.id !== excludeCrateId) rects.push(c);
       }
       return rects;
     }
 
-    _stepIdleCharacter(ch, dt) {
+    _getStandingConveyorVx(ent) {
+      for (const conv of this.level.conveyors || []) {
+        const feetClose = Math.abs(ent.y + ent.h - conv.y) <= 3;
+        const horizOn = ent.x + ent.w > conv.x + 1 && ent.x < conv.x + conv.w - 1;
+        if (feetClose && horizOn) {
+          return this._getConveyorSpeed(conv);
+        }
+      }
+      return 0;
+    }
+
+    _applyWindFans(ch, dt, now, withSound = false) {
+      for (const fan of this.level.fans || []) {
+        const active = this._areTriggersSatisfied(fan.triggers, false, true);
+        if (!active) continue;
+        if (!aabbOverlap(ch, fan)) continue;
+
+        const maxUp = fan.maxUpVy || 345;
+        const force = fan.force || 2600;
+        // Gentle air-cushion hover near the top of the wind column
+        if (ch.y <= fan.y + 14) {
+          ch.vy = Math.max(-110, ch.vy - force * 0.45 * dt);
+        } else {
+          ch.vy = Math.max(-maxUp, ch.vy - force * dt);
+        }
+        ch.onGround = false;
+        ch.ridingMoverId = null;
+
+        if (Math.random() < dt * 12) {
+          this.particles.push({
+            x: ch.x + Math.random() * ch.w,
+            y: ch.y + ch.h,
+            vx: (Math.random() - 0.5) * 28,
+            vy: -140 - Math.random() * 110,
+            r: 2 + Math.random() * 2,
+            color: fan.color || '#7cf5d4',
+            life: 0.32,
+            maxLife: 0.32,
+          });
+        }
+
+        if (withSound && this.sound && now - this._lastWindSfxAt > 460) {
+          this._lastWindSfxAt = now;
+          this.sound.playWindPulse();
+        }
+      }
+    }
+
+    _stepIdleCharacter(ch, dt, now = performance.now()) {
       // Ride moving elevator if standing on one
       if (ch.ridingMoverId) {
         const mover = this.movers.find((m) => m.id === ch.ridingMoverId);
@@ -520,6 +618,18 @@
           ch.y += mover.dy;
         }
       }
+      // Ride conveyor belt if standing on one
+      const convVx = this._getStandingConveyorVx(ch);
+      if (convVx !== 0) {
+        ch.x += convVx * dt;
+        const blockers = this._getAllSolidRects();
+        for (const s of blockers) {
+          if (!aabbOverlap(ch, s)) continue;
+          if (convVx > 0) ch.x = s.x - ch.w;
+          else ch.x = s.x + s.w;
+        }
+      }
+      this._applyWindFans(ch, dt, now, false);
       ch.vy = Math.min(MAX_FALL, ch.vy + GRAVITY * dt);
       ch.y += ch.vy * dt;
       ch.onGround = false;
@@ -543,7 +653,7 @@
       ch.atDoor = aabbOverlap(ch, door);
     }
 
-    _stepLocalCharacter(ch, dt) {
+    _stepLocalCharacter(ch, dt, now = performance.now()) {
       // Carry along with moving platform we're standing on
       if (ch.ridingMoverId) {
         const mover = this.movers.find((m) => m.id === ch.ridingMoverId);
@@ -553,7 +663,7 @@
         }
       }
 
-      // Horizontal input
+      // Horizontal input + conveyor belt carry
       let moveDir = 0;
       if (this.input.left) moveDir -= 1;
       if (this.input.right) moveDir += 1;
@@ -564,6 +674,7 @@
       } else {
         ch.vx = 0;
       }
+      const convVx = ch.onGround ? this._getStandingConveyorVx(ch) : 0;
 
       // Coyote time & jump buffer
       if (ch.onGround) {
@@ -596,10 +707,10 @@
       }
 
       // Horizontal move & crate pushing
-      const stepX = ch.vx * dt;
+      const stepX = (ch.vx + convVx) * dt;
       ch.x += stepX;
 
-      const staticSolids = [...this.level.solids, ...this.movers];
+      const staticSolids = [...this.level.solids, ...this.movers, ...(this.level.conveyors || [])];
       // First push crates cleanly if colliding horizontally
       if (stepX !== 0) {
         for (const crate of this.crates) {
@@ -634,7 +745,8 @@
         else if (stepX < 0) ch.x = s.x + s.w;
       }
 
-      // Vertical move & landing
+      // Vertical move, wind fans & landing
+      this._applyWindFans(ch, dt, now, true);
       ch.vy = Math.min(MAX_FALL, ch.vy + GRAVITY * dt);
       ch.y += ch.vy * dt;
       ch.onGround = false;
@@ -659,6 +771,22 @@
 
     _stepCratesGravity(dt) {
       for (const crate of this.crates) {
+        // Conveyors smoothly carry stone crates!
+        const convVx = this._getStandingConveyorVx(crate);
+        if (convVx !== 0) {
+          const origX = crate.x;
+          crate.x += convVx * dt;
+          const horizBlockers = this._getAllSolidRects(crate.id);
+          for (const blk of horizBlockers) {
+            if (!aabbOverlap(crate, blk)) continue;
+            if (convVx > 0) crate.x = blk.x - crate.w;
+            else crate.x = blk.x + blk.w;
+          }
+          if (Math.abs(crate.x - origX) > 0.05) {
+            this._lastSyncAt = 0;
+          }
+        }
+
         crate.vy = Math.min(MAX_FALL, crate.vy + GRAVITY * dt);
         crate.y += crate.vy * dt;
         const blockers = this._getAllSolidRects(crate.id);
@@ -711,8 +839,61 @@
         }
       }
 
-      // 3. Elemental hazards
-      const feetBox = { x: ch.x + 4, y: ch.y + ch.h - 10, w: ch.w - 8, h: 12 };
+      // 2.5 Spring Bounce Pads (high temple jump launch!)
+      for (const sp of this.level.springs || []) {
+        const spZone = { x: sp.x - 2, y: sp.y - 4, w: sp.w + 4, h: sp.h + 6 };
+        const lastBounce = this.springBounceAt[sp.id] || 0;
+        if (aabbOverlap(ch, spZone) && ch.vy >= -40 && now - lastBounce > 220) {
+          this.springBounceAt[sp.id] = now;
+          ch.vy = -(sp.power || 650);
+          ch.onGround = false;
+          ch.coyote = 0;
+          ch.ridingMoverId = null;
+          if (this.sound) this.sound.playSpring();
+          this._spawnParticles(sp.x + sp.w / 2, sp.y, sp.color || '#ffe066', 14, 160);
+        }
+      }
+
+      // 2.8 Paired Rune Portals (instant bidirectional warp with per-char cooldown)
+      const lastWarp = this.portalCooldowns[ch.color] || 0;
+      if (now - lastWarp > 850) {
+        for (const pt of this.level.portals || []) {
+          const open = this._areTriggersSatisfied(pt.triggers, false, true);
+          if (!open) continue;
+          const boxA = { x: pt.ax + 4, y: pt.ay + 6, w: pt.w - 8, h: pt.h - 6 };
+          const boxB = { x: pt.bx + 4, y: pt.by + 6, w: pt.w - 8, h: pt.h - 6 };
+          let destX = null;
+          let destY = null;
+          let fromCx = 0;
+          let fromCy = 0;
+          if (aabbOverlap(ch, boxA)) {
+            destX = pt.bx + (pt.w - ch.w) / 2;
+            destY = pt.by + pt.h - ch.h;
+            fromCx = pt.ax + pt.w / 2;
+            fromCy = pt.ay + pt.h / 2;
+          } else if (aabbOverlap(ch, boxB)) {
+            destX = pt.ax + (pt.w - ch.w) / 2;
+            destY = pt.ay + pt.h - ch.h;
+            fromCx = pt.bx + pt.w / 2;
+            fromCy = pt.by + pt.h / 2;
+          }
+          if (destX !== null) {
+            this.portalCooldowns[ch.color] = now;
+            ch.x = destX;
+            ch.y = destY;
+            ch.vy = 0;
+            ch.ridingMoverId = null;
+            this._lastSyncAt = 0;
+            if (this.sound) this.sound.playPortal();
+            this._spawnParticles(fromCx, fromCy, pt.color || '#b88cff', 16, 150);
+            this._spawnParticles(destX + ch.w / 2, destY + ch.h / 2, pt.color || '#b88cff', 18, 175);
+            break;
+          }
+        }
+      }
+
+      // 3. Elemental hazards (flush feet box so walking across flush bridges is 100% safe)
+      const feetBox = { x: ch.x + 4, y: ch.y + ch.h - 10, w: ch.w - 8, h: 10 };
       for (const haz of this.level.hazards) {
         if (!aabbOverlap(feetBox, haz)) continue;
         const isLethal =
@@ -891,12 +1072,27 @@
         }
       }
 
+      // 2.5 Upward Wind Fan Columns & Vent Grates
+      for (const fan of this.level.fans || []) {
+        this._drawFan(ctx, fan, t);
+      }
+
+      // 2.8 Paired Glowing Rune Portals
+      for (const pt of this.level.portals || []) {
+        this._drawPortalPair(ctx, pt, t);
+      }
+
       // 3. Elemental Hazards (animated ripples)
       for (const h of this.level.hazards) {
         this._drawHazard(ctx, h, t);
       }
 
-      // 4. Mechanical Buttons & Levers
+      // 3.5 Moving Stone Conveyor Belts
+      for (const conv of this.level.conveyors || []) {
+        this._drawConveyor(ctx, conv, t);
+      }
+
+      // 4. Mechanical Buttons, Levers & Spring Bounce Pads
       for (const btn of this.level.buttons) {
         const pressed = Boolean(this.buttonStates[btn.id]);
         const h = pressed ? 4 : btn.h;
@@ -907,6 +1103,10 @@
         ctx.fillRect(btn.x, y, btn.w, h);
         ctx.fillStyle = 'rgba(255,255,255,0.45)';
         ctx.fillRect(btn.x + 4, y + 1, btn.w - 8, 2);
+      }
+
+      for (const sp of this.level.springs || []) {
+        this._drawSpring(ctx, sp, now);
       }
 
       for (const lev of this.level.levers) {
@@ -935,20 +1135,46 @@
         ctx.restore();
       }
 
-      // 5. Moving Elevators, Bridges & Gates
+      // 5. Moving Elevators, Bridges, Patrolling Rune Platforms & Dual-Lock Gates
       for (const m of this.movers) {
         ctx.save();
+        // Soft hovering rune glow under oscillating platforms
+        if (m.oscillate) {
+          const glow = ctx.createLinearGradient(m.x, m.y + m.h, m.x, m.y + m.h + 14);
+          glow.addColorStop(0, 'rgba(78, 205, 196, 0.45)');
+          glow.addColorStop(1, 'rgba(78, 205, 196, 0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(m.x + 6, m.y + m.h, m.w - 12, 14);
+        }
+
         ctx.fillStyle = '#475044';
         ctx.fillRect(m.x, m.y, m.w, m.h);
         ctx.strokeStyle = m.color;
         ctx.lineWidth = 2.6;
         ctx.strokeRect(m.x + 1.3, m.y + 1.3, m.w - 2.6, m.h - 2.6);
-        // Center indicator strip
-        ctx.fillStyle = m.color;
-        if (m.w >= m.h) {
-          ctx.fillRect(m.x + 10, m.y + m.h / 2 - 2.5, m.w - 20, 5);
+        // Center indicator strip or dual-lock gems
+        if (m.requireAll && m.triggers && m.triggers.length > 1) {
+          const count = m.triggers.length;
+          const isVert = m.h > m.w;
+          for (let i = 0; i < count; i++) {
+            const lit = this._isTriggerActive(m.triggers[i]);
+            const gx = isVert ? m.x + m.w / 2 : m.x + ((i + 1) / (count + 1)) * m.w;
+            const gy = isVert ? m.y + ((i + 1) / (count + 1)) * m.h : m.y + m.h / 2;
+            ctx.beginPath();
+            ctx.arc(gx, gy, 5.2, 0, Math.PI * 2);
+            ctx.fillStyle = lit ? '#ffe66d' : '#1f251e';
+            ctx.fill();
+            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = lit ? '#ffffff' : m.color;
+            ctx.stroke();
+          }
         } else {
-          ctx.fillRect(m.x + m.w / 2 - 2.5, m.y + 10, 5, m.h - 20);
+          ctx.fillStyle = m.color;
+          if (m.w >= m.h) {
+            ctx.fillRect(m.x + 10, m.y + m.h / 2 - 2.5, m.w - 20, 5);
+          } else {
+            ctx.fillRect(m.x + m.w / 2 - 2.5, m.y + 10, 5, m.h - 20);
+          }
         }
         ctx.restore();
       }
@@ -1017,6 +1243,202 @@
         ctx.restore();
       }
 
+      ctx.restore();
+    }
+
+    _drawFan(ctx, fan, t) {
+      const active = this._areTriggersSatisfied(fan.triggers, false, true);
+      const baseY = fan.y + fan.h;
+      ctx.save();
+
+      if (active) {
+        // Translucent rising emerald wind column
+        const grad = ctx.createLinearGradient(fan.x, baseY, fan.x, fan.y);
+        grad.addColorStop(0, 'rgba(69, 217, 181, 0.32)');
+        grad.addColorStop(0.65, 'rgba(120, 245, 220, 0.14)');
+        grad.addColorStop(1, 'rgba(120, 245, 220, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(fan.x + 2, fan.y, fan.w - 4, fan.h);
+
+        // Animated rising wind ribbons
+        ctx.strokeStyle = 'rgba(182, 255, 240, 0.55)';
+        ctx.lineWidth = 1.8;
+        for (let i = 0; i < 4; i++) {
+          const laneX = fan.x + 10 + ((fan.w - 20) * i) / 3;
+          const phase = ((t * 1.45 + i * 0.27) % 1);
+          const segY = baseY - phase * fan.h;
+          const segH = Math.min(34, segY - fan.y);
+          if (segH > 6) {
+            ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.85;
+            ctx.beginPath();
+            ctx.moveTo(laneX + Math.sin(t * 7 + i) * 3, segY);
+            ctx.quadraticCurveTo(
+              laneX - Math.sin(t * 7 + i) * 4,
+              segY - segH * 0.5,
+              laneX + Math.sin(t * 7 + i + 1) * 3,
+              segY - segH
+            );
+            ctx.stroke();
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // Carved stone vent grate at bottom
+      ctx.fillStyle = '#2d3731';
+      ctx.fillRect(fan.x - 2, baseY - 8, fan.w + 4, 9);
+      ctx.strokeStyle = active ? (fan.color || '#45d9b5') : '#5d6b62';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(fan.x - 2, baseY - 8, fan.w + 4, 9);
+
+      // Spinning rotor indicator bar inside vent
+      const bladeSpan = active ? Math.abs(Math.sin(t * 18)) * (fan.w - 14) : (fan.w - 18) * 0.5;
+      ctx.fillStyle = active ? '#8cfce0' : '#4a554e';
+      ctx.fillRect(fan.x + (fan.w - bladeSpan) / 2, baseY - 5, bladeSpan, 3);
+      ctx.restore();
+    }
+
+    _drawPortalPair(ctx, pt, t) {
+      const open = this._areTriggersSatisfied(pt.triggers, false, true);
+      const color = pt.color || '#a66bff';
+      for (const [px, py] of [[pt.ax, pt.ay], [pt.bx, pt.by]]) {
+        const cx = px + pt.w / 2;
+        const cy = py + pt.h / 2;
+        const rx = pt.w * 0.45;
+        const ry = pt.h * 0.46;
+        ctx.save();
+
+        // Stone base plinth
+        ctx.fillStyle = '#363d34';
+        ctx.fillRect(px - 2, py + pt.h - 5, pt.w + 4, 6);
+
+        if (open) {
+          // Outer arcane halo
+          const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(rx, ry) + 10);
+          glow.addColorStop(0, '#ffffff');
+          glow.addColorStop(0.35, color);
+          glow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.globalAlpha = 0.52 + Math.sin(t * 6) * 0.14;
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.max(rx, ry) + 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+
+          // Swirling elliptical vortex
+          ctx.fillStyle = '#201238';
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx * 0.62, ry * 0.65, 0, t * 4.5, t * 4.5 + Math.PI * 1.35);
+          ctx.stroke();
+        } else {
+          // Dormant sealed stone ring
+          ctx.fillStyle = '#1b201d';
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#56615a';
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawConveyor(ctx, conv, t) {
+      const spd = this._getConveyorSpeed(conv);
+      const dir = spd >= 0 ? 1 : -1;
+      const offset = ((this.conveyorOffsets[conv.id] || 0) % 18 + 18) % 18;
+      const accent = conv.color || '#d99b38';
+
+      ctx.save();
+      // Forged iron housing
+      ctx.fillStyle = '#333934';
+      ctx.fillRect(conv.x, conv.y, conv.w, conv.h);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(conv.x + 1, conv.y + 1, conv.w - 2, conv.h - 2);
+
+      // Moving direction chevrons clipped inside track
+      ctx.beginPath();
+      ctx.rect(conv.x + 6, conv.y + 2, conv.w - 12, conv.h - 4);
+      ctx.clip();
+
+      ctx.strokeStyle = '#ffd57a';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const midY = conv.y + conv.h / 2;
+      for (let x = conv.x - 18 + offset; x < conv.x + conv.w + 18; x += 18) {
+        ctx.beginPath();
+        ctx.moveTo(x - dir * 4, midY - 4);
+        ctx.lineTo(x + dir * 2, midY);
+        ctx.lineTo(x - dir * 4, midY + 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Spinning end gears
+      ctx.save();
+      const r = Math.min(6, conv.h * 0.36);
+      for (const gx of [conv.x + 8, conv.x + conv.w - 8]) {
+        const gy = conv.y + conv.h / 2;
+        ctx.fillStyle = '#242925';
+        ctx.beginPath();
+        ctx.arc(gx, gy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        const ang = t * (dir * 5);
+        ctx.beginPath();
+        ctx.moveTo(gx + Math.cos(ang) * r * 0.7, gy + Math.sin(ang) * r * 0.7);
+        ctx.lineTo(gx - Math.cos(ang) * r * 0.7, gy - Math.sin(ang) * r * 0.7);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawSpring(ctx, sp, now) {
+      const elapsed = now - (this.springBounceAt[sp.id] || -9999);
+      const lift = elapsed >= 0 && elapsed < 260 ? Math.sin((elapsed / 260) * Math.PI) * 11 : 0;
+      const topY = sp.y - lift;
+      const baseY = sp.y + sp.h;
+
+      ctx.save();
+      // Base plate
+      ctx.fillStyle = '#3a4236';
+      ctx.fillRect(sp.x - 2, baseY - 4, sp.w + 4, 4);
+
+      // Animated coiled bronze spring zig-zag
+      ctx.strokeStyle = '#c9a66b';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      const cx = sp.x + sp.w / 2;
+      const span = sp.w * 0.28;
+      ctx.moveTo(cx - span, baseY - 4);
+      ctx.lineTo(cx + span, (baseY - 4 + topY + 5) * 0.65);
+      ctx.lineTo(cx - span, (baseY - 4 + topY + 5) * 0.35);
+      ctx.lineTo(cx + span, topY + 5);
+      ctx.stroke();
+
+      // Golden-jade curved bounce cap
+      ctx.fillStyle = sp.color || '#e8b931';
+      ctx.fillRect(sp.x, topY, sp.w, 6);
+      ctx.fillStyle = '#fff3b0';
+      ctx.fillRect(sp.x + 4, topY + 1, sp.w - 8, 2);
       ctx.restore();
     }
 

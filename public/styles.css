@@ -1023,6 +1023,10 @@ body {
   color: #ffffff;
 }
 
+.fw-immersive-only {
+  display: none;
+}
+
 /* Animated Firewater Level-Clear Celebration Overlay */
 .fw-clear-overlay {
   position: absolute;
@@ -1215,7 +1219,7 @@ body {
   }
 }
 
-/* True Fullscreen / Immersive Viewport Mode (works on Desktop AND iOS WeChat WebView!) */
+/* True Fullscreen / Immersive & Rotated Landscape Mode (works on Desktop AND iOS WeChat WebView!) */
 .room-view.fw-immersive {
   position: fixed !important;
   inset: 0 !important;
@@ -1231,11 +1235,31 @@ body {
   background: #131914 !important;
 }
 
+/* One-tap 90-degree rotated landscape for portrait-locked phones in WeChat */
+.room-view.fw-landscape-rot {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  inset: auto !important;
+  width: 100vh !important;
+  width: 100dvh !important;
+  height: 100vw !important;
+  transform: translate(-50%, -50%) rotate(90deg) !important;
+  transform-origin: center center !important;
+}
+
 .room-view.fw-immersive .room-topbar,
 .room-view.fw-immersive #opponent-card,
 .room-view.fw-immersive #self-card,
 .room-view.fw-immersive .action-bar {
   display: none !important;
+}
+
+.room-view.fw-immersive .fw-immersive-only {
+  display: inline-flex;
+  align-items: center;
 }
 
 .room-view.fw-immersive .board-stage {
@@ -1257,12 +1281,12 @@ body {
 }
 
 .room-view.fw-immersive .fw-hud {
-  position: fixed;
+  position: absolute;
   top: calc(8px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   width: auto;
-  max-width: calc(100vw - 16px);
+  max-width: calc(100% - 16px);
   z-index: 920;
   background: rgba(18, 26, 20, 0.78);
   border-color: rgba(255, 255, 255, 0.16);
@@ -1288,10 +1312,10 @@ body {
 }
 
 .room-view.fw-immersive .fw-touch-pad {
-  position: fixed;
+  position: absolute;
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  left: 14px;
-  right: 14px;
+  left: 16px;
+  right: 16px;
   width: auto;
   max-width: none;
   z-index: 920;
@@ -1311,6 +1335,151 @@ body {
 .room-view.fw-immersive .fw-kbd-hint {
   color: rgba(255, 255, 255, 0.6);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+/* Native Mobile / Phone Landscape Orientation (e.g. 844x390 or 667x375) */
+@media (orientation: landscape) and (max-height: 540px) {
+  /* Firewater automatically enters clean full-height landscape gaming layout */
+  .room-view.firewater-room {
+    max-width: none;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    padding: 0;
+    gap: 0;
+    background: #131914;
+  }
+
+  .room-view.firewater-room .room-topbar,
+  .room-view.firewater-room #opponent-card,
+  .room-view.firewater-room #self-card,
+  .room-view.firewater-room .action-bar {
+    display: none;
+  }
+
+  .room-view.firewater-room .fw-immersive-only {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .room-view.firewater-room .board-stage {
+    width: 100%;
+    height: 100%;
+    position: relative;
+  }
+
+  .room-view.firewater-room .board-frame {
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .room-view.firewater-room #firewater-canvas {
+    border-radius: 0;
+  }
+
+  .room-view.firewater-room .fw-hud {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: calc(100% - 20px);
+    padding: 4px 9px;
+    z-index: 920;
+    background: rgba(18, 26, 20, 0.78);
+    border-color: rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(8px);
+  }
+
+  .room-view.firewater-room .fw-level-title {
+    color: #f6efe2;
+    font-size: 12.5px;
+  }
+
+  .room-view.firewater-room .fw-gems-counter {
+    color: #d8d0c0;
+    font-size: 12px;
+  }
+
+  .room-view.firewater-room .fw-mini-lvl:not(.active) {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: #e2dcd0;
+  }
+
+  .room-view.firewater-room .fw-touch-pad {
+    position: absolute;
+    bottom: 10px;
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    width: auto;
+    z-index: 920;
+    pointer-events: none;
+  }
+
+  .room-view.firewater-room .fw-dpad,
+  .room-view.firewater-room .fw-jump-btn,
+  .room-view.firewater-room #btn-fw-solo-switch {
+    pointer-events: auto;
+  }
+
+  .room-view.firewater-room .fw-pad-btn {
+    opacity: 0.8;
+    height: 50px;
+    min-width: 64px;
+  }
+
+  .room-view.firewater-room .fw-kbd-hint {
+    display: none;
+  }
+
+  /* Board games (Gomoku / Xiangqi / Checkers) also get clean 2-column landscape layout on phones */
+  .room-view:not(.firewater-room) {
+    max-width: none;
+    padding: 6px calc(10px + env(safe-area-inset-right, 0px)) 6px calc(10px + env(safe-area-inset-left, 0px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 232px;
+    grid-template-rows: auto auto auto 1fr auto;
+    grid-template-areas:
+      "board topbar"
+      "board opponent"
+      "board self"
+      "board ."
+      "board actions";
+    gap: 6px 12px;
+    align-items: stretch;
+  }
+
+  .room-view:not(.firewater-room) .board-stage {
+    grid-area: board;
+  }
+
+  .room-view:not(.firewater-room) .room-topbar {
+    grid-area: topbar;
+    flex-wrap: wrap;
+  }
+
+  .room-view:not(.firewater-room) #opponent-card {
+    grid-area: opponent;
+    padding: 5px 8px;
+  }
+
+  .room-view:not(.firewater-room) #self-card {
+    grid-area: self;
+    padding: 5px 8px;
+  }
+
+  .room-view:not(.firewater-room) .action-bar {
+    grid-area: actions;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 6px;
+  }
+
+  .room-view:not(.firewater-room) .action-btn {
+    padding: 5px 4px;
+    font-size: 11px;
+  }
 }
 
 .check-callout {

@@ -15,6 +15,11 @@
       this._bgmActive = false;
       this._bgmTimer = null;
       this._bgmStep = 0;
+      this._bgmLoopCount = 0;
+      this._bgmNextTime = 0;
+      this._bgmBus = null;
+      this._buses = null;
+      this._noiseBuffer = null;
     }
 
     unlock() {
@@ -77,6 +82,8 @@
     stopTempleBgm() {
       this._bgmActive = false;
       this._stopBgmTimer();
+      this._bgmStep = 0;
+      this._bgmLoopCount = 0;
     }
 
     pauseTempleBgmForVisibility() {
@@ -94,23 +101,506 @@
         clearInterval(this._bgmTimer);
         this._bgmTimer = null;
       }
+      if (this._bgmBus && this.ctx) {
+        const now = this.ctx.currentTime;
+        try {
+          this._bgmBus.gain.cancelScheduledValues(now);
+          this._bgmBus.gain.setValueAtTime(Math.max(0.0001, this._bgmBus.gain.value), now);
+          this._bgmBus.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        } catch {
+          this._bgmBus.gain.value = 0.0001;
+        }
+      }
+    }
+
+    _getNoiseBuffer(ctx) {
+      if (this._noiseBuffer && this._noiseBuffer.sampleRate === ctx.sampleRate) {
+        return this._noiseBuffer;
+      }
+      const len = Math.floor(ctx.sampleRate * 0.35);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this._noiseBuffer = buf;
+      return buf;
+    }
+
+    _ensureBgmBus(ctx) {
+      if (this._bgmBus) return this._bgmBus;
+
+      const master = ctx.createGain();
+      master.gain.value = 0.0001;
+
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -16;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.01;
+      compressor.release.value = 0.18;
+
+      // Gentle master high-shelf polish for warm wooden acoustic tone
+      const warmth = ctx.createBiquadFilter();
+      warmth.type = 'lowpass';
+      warmth.frequency.value = 6800;
+
+      // Dry bus
+      const dry = ctx.createGain();
+      dry.gain.value = 0.78;
+
+      // Lush stereo forest-temple convolver reverb (synthesized 2.1s warm impulse)
+      const convolver = ctx.createConvolver();
+      const irLen = Math.floor(ctx.sampleRate * 2.1);
+      const irBuf = ctx.createBuffer(2, irLen, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const chData = irBuf.getChannelData(ch);
+        let lp = 0;
+        for (let i = 0; i < irLen; i++) {
+          const t = i / irLen;
+          // Smooth pre-delay fade in + natural warm stone hall decay
+          const env = i < ctx.sampleRate * 0.018
+            ? i / (ctx.sampleRate * 0.018)
+            : Math.pow(1 - t, 2.75);
+          const white = Math.random() * 2 - 1;
+          lp = lp * 0.62 + white * 0.38;
+          chData[i] = lp * env * 0.55;
+        }
+      }
+      convolver.buffer = irBuf;
+
+      const reverbSend = ctx.createGain();
+      reverbSend.gain.value = 0.42;
+      const reverbFilter = ctx.createBiquadFilter();
+      reverbFilter.type = 'lowpass';
+      reverbFilter.frequency.value = 2600;
+
+      // Subtle dotted-8th stereo echo for dreamy harp/flute tails
+      const delay = ctx.createDelay(1.0);
+      delay.delayTime.value = 0.39;
+      const delayFb = ctx.createGain();
+      delayFb.gain.value = 0.24;
+      const delayFilter = ctx.createBiquadFilter();
+      delayFilter.type = 'lowpass';
+      delayFilter.frequency.value = 1850;
+      const delayWet = ctx.createGain();
+      delayWet.gain.value = 0.22;
+
+      const delaySend = ctx.createGain();
+      delaySend.gain.value = 1.0;
+
+      dry.connect(warmth);
+      reverbSend.connect(convolver);
+      convolver.connect(reverbFilter);
+      reverbFilter.connect(warmth);
+
+      delaySend.connect(delay);
+      delay.connect(delayFilter);
+      delayFilter.connect(delayFb);
+      delayFb.connect(delay);
+      delayFilter.connect(delayWet);
+      delayWet.connect(warmth);
+
+      warmth.connect(compressor);
+      compressor.connect(master);
+      master.connect(ctx.destination);
+
+      this._bgmBus = master;
+
+      const makeChannel = (reverbAmt, delayAmt, pan = 0) => {
+        const input = ctx.createGain();
+        let out = input;
+        if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+          const panner = ctx.createStereoPanner();
+          panner.pan.value = pan;
+          input.connect(panner);
+          out = panner;
+        }
+        out.connect(dry);
+        if (reverbAmt > 0) {
+          const r = ctx.createGain();
+          r.gain.value = reverbAmt;
+          out.connect(r);
+          r.connect(reverbSend);
+        }
+        if (delayAmt > 0) {
+          const d = ctx.createGain();
+          d.gain.value = delayAmt;
+          out.connect(d);
+          d.connect(delaySend);
+        }
+        return input;
+      };
+
+      this._buses = {
+        harpL: makeChannel(0.52, 0.32, -0.22),
+        harpR: makeChannel(0.52, 0.32, 0.22),
+        flute: makeChannel(0.68, 0.36, 0.06),
+        breath: makeChannel(0.4, 0.0, 0.06),
+        pad: makeChannel(0.76, 0.0, 0),
+        bass: makeChannel(0.16, 0.0, 0),
+        bell: makeChannel(0.72, 0.45, 0.26),
+        percLow: makeChannel(0.2, 0.0, -0.18),
+        percHigh: makeChannel(0.2, 0.0, 0.22),
+        shaker: makeChannel(0.18, 0.0, -0.24),
+      };
+      return master;
+    }
+
+    // 1. Dreamy Celtic Harp / Wooden Kalimba pluck
+    _playHarp(ctx, freq, time, vol = 0.068, pan = 0) {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      const overtoneGain = ctx.createGain();
+
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(freq * 2, time);
+
+      overtoneGain.gain.setValueAtTime(0.32, time);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.01, time + 0.16);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(4200, freq * 5.2), time);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(700, freq * 1.9), time + 0.55);
+      filter.Q.value = 0.8;
+
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(vol, time + 0.009);
+      env.gain.exponentialRampToValueAtTime(vol * 0.34, time + 0.14);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + 0.82);
+
+      osc1.connect(filter);
+      osc2.connect(overtoneGain);
+      overtoneGain.connect(filter);
+      filter.connect(env);
+      env.connect(pan < 0 ? this._buses.harpL : this._buses.harpR);
+
+      osc1.start(time);
+      osc2.start(time);
+      osc1.stop(time + 0.86);
+      osc2.stop(time + 0.86);
+    }
+
+    // 2. Breathy Bamboo Flute / Forest Ocarina with natural delayed vibrato
+    _playFlute(ctx, freq, time, durSec, vol = 0.072) {
+      const osc = ctx.createOscillator();
+      const oscSoft = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoDepth = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      const softGain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * 0.992, time);
+      osc.frequency.exponentialRampToValueAtTime(freq, time + 0.038);
+
+      oscSoft.type = 'triangle';
+      oscSoft.frequency.setValueAtTime(freq, time);
+      softGain.gain.value = 0.24;
+
+      // Natural vibrato blooming smoothly on held notes
+      lfo.type = 'sine';
+      lfo.frequency.value = 5.2;
+      lfoDepth.gain.setValueAtTime(0.0, time);
+      lfoDepth.gain.linearRampToValueAtTime(freq * 0.0075, time + Math.min(0.24, durSec * 0.55));
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(osc.frequency);
+      lfoDepth.connect(oscSoft.frequency);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2400, time);
+
+      const attack = Math.min(0.065, durSec * 0.22);
+      const release = Math.min(0.22, durSec * 0.32);
+      const holdEnd = Math.max(time + attack + 0.02, time + durSec - release * 0.45);
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(vol, time + attack);
+      env.gain.linearRampToValueAtTime(vol * 0.82, holdEnd);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + durSec + 0.14);
+
+      osc.connect(filter);
+      oscSoft.connect(softGain);
+      softGain.connect(filter);
+      filter.connect(env);
+      env.connect(this._buses.flute);
+
+      // Subtle airy breath transient on flute onset
+      const breath = ctx.createBufferSource();
+      breath.buffer = this._getNoiseBuffer(ctx);
+      const bFilter = ctx.createBiquadFilter();
+      bFilter.type = 'bandpass';
+      bFilter.frequency.value = Math.min(3400, freq * 2.4);
+      bFilter.Q.value = 3.2;
+      const bGain = ctx.createGain();
+      bGain.gain.setValueAtTime(0.0001, time);
+      bGain.gain.linearRampToValueAtTime(vol * 0.16, time + 0.025);
+      bGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.09);
+      breath.connect(bFilter);
+      bFilter.connect(bGain);
+      bGain.connect(this._buses.breath);
+
+      const stopAt = time + durSec + 0.18;
+      osc.start(time);
+      oscSoft.start(time);
+      lfo.start(time);
+      breath.start(time);
+      osc.stop(stopAt);
+      oscSoft.stop(stopAt);
+      lfo.stop(stopAt);
+      breath.stop(time + 0.11);
+    }
+
+    // 3. Lush Warm Forest String / Choir Pad Chord
+    _playPadChord(ctx, freqs, time, durSec, vol = 0.022) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(720, time);
+      filter.frequency.linearRampToValueAtTime(1180, time + durSec * 0.45);
+      filter.frequency.linearRampToValueAtTime(680, time + durSec);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(vol, time + Math.min(0.55, durSec * 0.3));
+      env.gain.linearRampToValueAtTime(vol * 0.78, time + durSec * 0.75);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + durSec + 0.45);
+
+      filter.connect(env);
+      env.connect(this._buses.pad);
+
+      const stopAt = time + durSec + 0.5;
+      freqs.forEach((f, idx) => {
+        const oscA = ctx.createOscillator();
+        const oscB = ctx.createOscillator();
+        oscA.type = idx === 0 ? 'sine' : 'triangle';
+        oscB.type = 'sine';
+        oscA.frequency.setValueAtTime(f * 0.997, time);
+        oscB.frequency.setValueAtTime(f * 1.003, time);
+        oscA.connect(filter);
+        oscB.connect(filter);
+        oscA.start(time);
+        oscB.start(time);
+        oscA.stop(stopAt);
+        oscB.stop(stopAt);
+      });
+    }
+
+    // 4. Warm Acoustic Plucked Bass
+    _playBass(ctx, freq, time, durSec = 0.75, vol = 0.075) {
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      const subGain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, time);
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(freq, time);
+      subGain.gain.value = 0.7;
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(520, time);
+      filter.frequency.exponentialRampToValueAtTime(190, time + 0.32);
+
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(vol, time + 0.014);
+      env.gain.exponentialRampToValueAtTime(vol * 0.45, time + 0.2);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + durSec);
+
+      osc.connect(filter);
+      sub.connect(subGain);
+      subGain.connect(filter);
+      filter.connect(env);
+      env.connect(this._buses.bass);
+
+      osc.start(time);
+      sub.start(time);
+      osc.stop(time + durSec + 0.04);
+      sub.stop(time + durSec + 0.04);
+    }
+
+    // 5. Shimmering Celesta Bell accent (adds sparkle on second pass / climaxes)
+    _playBell(ctx, freq, time, vol = 0.032) {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, time);
+
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(vol, time + 0.006);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + 1.05);
+
+      osc.connect(env);
+      env.connect(this._buses.bell);
+      osc.start(time);
+      osc.stop(time + 1.1);
+    }
+
+    // 6. Soft Organic Forest Hand-Drum & Bamboo Shaker
+    _playPerc(ctx, kind, time) {
+      if (kind === 'bongoLow' || kind === 'bongoHigh') {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        const isLow = kind === 'bongoLow';
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isLow ? 132 : 210, time);
+        osc.frequency.exponentialRampToValueAtTime(isLow ? 58 : 112, time + 0.075);
+
+        env.gain.setValueAtTime(0.0001, time);
+        env.gain.linearRampToValueAtTime(isLow ? 0.036 : 0.022, time + 0.005);
+        env.gain.exponentialRampToValueAtTime(0.0001, time + 0.11);
+
+        osc.connect(env);
+        env.connect(isLow ? this._buses.percLow : this._buses.percHigh);
+        osc.start(time);
+        osc.stop(time + 0.12);
+      } else if (kind === 'shaker') {
+        const src = ctx.createBufferSource();
+        src.buffer = this._getNoiseBuffer(ctx);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.value = 5400;
+        hp.Q.value = 1.8;
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, time);
+        env.gain.linearRampToValueAtTime(0.011, time + 0.006);
+        env.gain.exponentialRampToValueAtTime(0.0001, time + 0.048);
+
+        src.connect(hp);
+        hp.connect(env);
+        env.connect(this._buses.shaker);
+        src.start(time);
+        src.stop(time + 0.055);
+      }
+    }
+
+    _scheduleBgmStep(ctx, step, time, stepDur, loopCount) {
+      // 8-bar (64 eighth-note steps) Studio-Ghibli-inspired Forest Temple suite in D minor / D Dorian
+      // Bar chords: Dm9 -> Cadd9 -> Bbmaj7 -> Am7(sus4) -> Fmaj7 -> Cadd9 -> Gm9 -> Am7 -> Dm9
+      const N = {
+        F2: 87.31, G2: 98.00, A2: 110.00, Bb2: 116.54, C3: 130.81, D3: 146.83, E3: 164.81,
+        F3: 174.61, G3: 196.00, A3: 220.00, Bb3: 233.08, C4: 261.63, D4: 293.66, E4: 329.63,
+        F4: 349.23, G4: 392.00, A4: 440.00, Bb4: 466.16, C5: 523.25, D5: 587.33, E5: 659.25,
+        F5: 698.46, G5: 783.99, A5: 880.00,
+      };
+
+      const bar = Math.floor(step / 8);
+      const beatInBar = step % 8;
+
+      // Lush Pad Chords (change cleanly every bar; split bar 8 into Am7 -> Dm9 home resolve)
+      const pads = {
+        0:  { notes: [N.D3, N.F3, N.A3, N.E4], dur: 8 },
+        8:  { notes: [N.C3, N.G3, N.D4, N.E4], dur: 8 },
+        16: { notes: [N.Bb2, N.F3, N.A3, N.D4], dur: 8 },
+        24: { notes: [N.A2, N.E3, N.G3, N.D4], dur: 8 },
+        32: { notes: [N.F3, N.A3, N.C4, N.E4], dur: 8 },
+        40: { notes: [N.C3, N.G3, N.D4, N.E4], dur: 8 },
+        48: { notes: [N.G2, N.D3, N.F3, N.A3], dur: 8 },
+        56: { notes: [N.A2, N.E3, N.G3, N.C4], dur: 4 },
+        60: { notes: [N.D3, N.A3, N.E4, N.F4], dur: 4 },
+      };
+      if (pads[step]) {
+        this._playPadChord(ctx, pads[step].notes, time, pads[step].dur * stepDur, 0.02);
+      }
+
+      // Flowing Harp / Kalimba Arpeggio (gentle stereo alternating sweep)
+      const arp = [
+        // Bar 1: Dm9
+        N.D4, N.A4, N.E5, N.F5, N.E5, N.A4, N.F4, N.A4,
+        // Bar 2: Cadd9
+        N.C4, N.G4, N.D5, N.E5, N.D5, N.G4, N.E4, N.G4,
+        // Bar 3: Bbmaj7
+        N.Bb3, N.F4, N.A4, N.D5, N.A4, N.F4, N.D4, N.F4,
+        // Bar 4: Am7sus
+        N.A3, N.E4, N.G4, N.D5, N.C5, N.A4, N.G4, N.E4,
+        // Bar 5: Fmaj7
+        N.F4, N.C5, N.E5, N.A5, N.E5, N.C5, N.A4, N.C5,
+        // Bar 6: Cadd9
+        N.C4, N.G4, N.D5, N.E5, N.G5, N.E5, N.D5, N.G4,
+        // Bar 7: Gm9
+        N.G3, N.D4, N.F4, N.A4, N.D5, N.A4, N.F4, N.D4,
+        // Bar 8: Am7 -> Dm9
+        N.A3, N.E4, N.G4, N.C5, N.D4, N.A4, N.E5, N.F5,
+      ];
+      const arpNote = arp[step];
+      if (arpNote) {
+        const arpVol = beatInBar === 0 ? 0.068 : (beatInBar === 4 ? 0.056 : 0.044);
+        const arpPan = ((beatInBar % 4) - 1.5) * 0.16;
+        this._playHarp(ctx, arpNote, time, arpVol, arpPan);
+      }
+
+      // Singable Forest Ocarina / Bamboo Flute Lead Melody (step -> [freq, durSteps])
+      const melodyA = {
+        // Section A (curious & enchanting)
+        0:  [N.A4, 1.8], 2:  [N.F4, 0.95], 3:  [N.G4, 0.95], 4:  [N.A4, 1.9], 6:  [N.C5, 1.9],
+        8:  [N.G4, 1.9], 10: [N.E4, 0.95], 11: [N.G4, 0.95], 12: [N.A4, 2.7], 15: [N.G4, 0.95],
+        16: [N.F4, 1.8], 18: [N.D4, 0.95], 19: [N.F4, 0.95], 20: [N.A4, 1.9], 22: [N.G4, 0.95], 23: [N.F4, 0.95],
+        24: [N.E4, 2.7], 27: [N.G4, 0.95], 28: [N.A4, 1.9], 30: [N.C5, 1.9],
+        // Section B (soaring sunlit adventure chorus)
+        32: [N.D5, 1.8], 34: [N.C5, 0.95], 35: [N.A4, 0.95], 36: [N.C5, 1.9], 38: [N.F5, 1.9],
+        40: [N.E5, 1.9], 42: [N.D5, 0.95], 43: [N.C5, 0.95], 44: [N.G4, 2.7], 47: [N.A4, 0.95],
+        48: [N.Bb4, 1.8], 50: [N.A4, 0.95], 51: [N.G4, 0.95], 52: [N.F4, 1.9], 54: [N.G4, 0.95], 55: [N.A4, 0.95],
+        56: [N.E4, 1.9], 58: [N.G4, 0.95], 59: [N.E4, 0.95], 60: [N.D4, 3.6],
+      };
+
+      const mel = melodyA[step];
+      if (mel) {
+        const [mFreq, mSteps] = mel;
+        // On alternating loops, lift Section B's delicate shimmer with celesta harmony
+        this._playFlute(ctx, mFreq, time, mSteps * stepDur, bar >= 4 ? 0.072 : 0.064);
+        if (loopCount % 2 === 1 && bar >= 4 && (beatInBar === 0 || beatInBar === 4)) {
+          this._playBell(ctx, mFreq * 2 <= 1600 ? mFreq * 2 : mFreq, time + 0.015, 0.026);
+        }
+      }
+
+      // Warm Plucked Bass (root on beat 1, gentle syncopated fifth/pickup on beat 4)
+      const bassMap = {
+        0:  [N.D3, 1.1],  6:  [N.A2, 0.55],
+        8:  [N.C3, 1.1],  14: [N.G2, 0.55],
+        16: [N.Bb2, 1.1], 22: [N.F2, 0.55],
+        24: [N.A2, 1.1],  28: [N.E3, 0.85],
+        32: [N.F2, 1.1],  38: [N.C3, 0.55],
+        40: [N.C3, 1.1],  46: [N.G2, 0.55],
+        48: [N.G2, 1.1],  54: [N.D3, 0.55],
+        56: [N.A2, 0.95], 60: [N.D3, 1.15],
+      };
+      if (bassMap[step]) {
+        this._playBass(ctx, bassMap[step][0], time, bassMap[step][1], 0.078);
+      }
+
+      // Gentle Organic Groove (hand-drum + soft bamboo shaker)
+      if (beatInBar === 0) {
+        this._playPerc(ctx, 'bongoLow', time);
+      } else if (beatInBar === 3 || beatInBar === 6) {
+        this._playPerc(ctx, 'bongoHigh', time);
+      }
+      if (beatInBar === 2 || beatInBar === 4 || beatInBar === 7) {
+        this._playPerc(ctx, 'shaker', time);
+      }
     }
 
     _startBgmLoop() {
       if (this._bgmTimer) return;
-      // 32-step mystical Forest Temple marimba & bass loop in D minor pentatonic/Dorian
-      const melody = [
-        293.66, 0, 349.23, 440.0, 523.25, 0, 440.0, 392.0,
-        349.23, 0, 329.63, 293.66, 440.0, 0, 392.0, 0,
-        293.66, 0, 349.23, 440.0, 587.33, 0, 523.25, 440.0,
-        392.0, 0, 349.23, 329.63, 293.66, 0, 0, 0,
-      ];
-      const bass = [
-        146.83, 0, 0, 0, 0, 0, 0, 0,
-        130.81, 0, 0, 0, 0, 0, 0, 0,
-        116.54, 0, 0, 0, 0, 0, 0, 0,
-        110.0,  0, 0, 0, 146.83, 0, 0, 0,
-      ];
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+
+      const bus = this._ensureBgmBus(ctx);
+      const fadeStart = ctx.currentTime;
+      try {
+        bus.gain.cancelScheduledValues(fadeStart);
+        bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), fadeStart);
+        bus.gain.linearRampToValueAtTime(0.92, fadeStart + 0.55);
+      } catch {
+        bus.gain.value = 0.92;
+      }
+
+      const STEP_DUR = 0.268; // ~112 BPM eighth-note grid (warm, flowing, relaxing)
+      this._bgmNextTime = ctx.currentTime + 0.06;
 
       this._bgmTimer = setInterval(() => {
         if (!this._bgmActive || !this.enabled || !this.bgmEnabled) {
@@ -118,72 +608,25 @@
           return;
         }
         if (document.visibilityState === 'hidden') return;
-        const ctx = this._ensureContext();
-        if (!ctx || ctx.state !== 'running') return;
+        const activeCtx = this._ensureContext();
+        if (!activeCtx || activeCtx.state !== 'running') return;
 
-        const step = this._bgmStep % melody.length;
-        this._bgmStep = (this._bgmStep + 1) % melody.length;
-        const now = ctx.currentTime;
-
-        // Warm marimba pluck
-        const note = melody[step];
-        if (note > 0) {
-          const osc = ctx.createOscillator();
-          const filter = ctx.createBiquadFilter();
-          const gain = ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(note, now);
-
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(1400, now);
-
-          gain.gain.setValueAtTime(0.0008, now);
-          gain.gain.linearRampToValueAtTime(0.055, now + 0.012);
-          gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
-
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.3);
+        // Recover gracefully if tab paused or lagged behind
+        if (this._bgmNextTime < activeCtx.currentTime - 0.25) {
+          this._bgmNextTime = activeCtx.currentTime + 0.05;
         }
 
-        // Soft warm temple bass pad
-        const bNote = bass[step];
-        if (bNote > 0) {
-          const bOsc = ctx.createOscillator();
-          const bGain = ctx.createGain();
-          bOsc.type = 'sine';
-          bOsc.frequency.setValueAtTime(bNote, now);
-
-          bGain.gain.setValueAtTime(0.0008, now);
-          bGain.gain.linearRampToValueAtTime(0.045, now + 0.08);
-          bGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.15);
-
-          bOsc.connect(bGain);
-          bGain.connect(ctx.destination);
-          bOsc.start(now);
-          bOsc.stop(now + 1.2);
+        // Sample-accurate 140ms lookahead scheduler (zero timer jitter!)
+        while (this._bgmNextTime < activeCtx.currentTime + 0.14) {
+          this._scheduleBgmStep(activeCtx, this._bgmStep, this._bgmNextTime, STEP_DUR, this._bgmLoopCount);
+          this._bgmNextTime += STEP_DUR;
+          this._bgmStep += 1;
+          if (this._bgmStep >= 64) {
+            this._bgmStep = 0;
+            this._bgmLoopCount += 1;
+          }
         }
-
-        // Gentle wooden hand-drum pulse on beats
-        if (step % 4 === 0) {
-          const pOsc = ctx.createOscillator();
-          const pGain = ctx.createGain();
-          pOsc.type = 'sine';
-          pOsc.frequency.setValueAtTime(step % 8 === 0 ? 115 : 155, now);
-          pOsc.frequency.exponentialRampToValueAtTime(52, now + 0.07);
-
-          pGain.gain.setValueAtTime(0.0008, now);
-          pGain.gain.linearRampToValueAtTime(0.028, now + 0.006);
-          pGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
-
-          pOsc.connect(pGain);
-          pGain.connect(ctx.destination);
-          pOsc.start(now);
-          pOsc.stop(now + 0.09);
-        }
-      }, 240);
+      }, 40);
     }
 
     _ensureContext() {
@@ -359,48 +802,10 @@
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.1);
+      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.exponentialRampToValueAtTime(510, now + 0.085);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.12, now + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.13);
-    }
-
-    playGem() {
-      const ctx = this._ensureContext();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      [880, 1174.66].forEach((freq, idx) => {
-        const start = now + idx * 0.055;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, start);
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.13, start + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + 0.18);
-      });
-    }
-
-    playLever() {
-      const ctx = this._ensureContext();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(160, now);
-      osc.frequency.exponentialRampToValueAtTime(95, now + 0.09);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.11, now + 0.008);
+      gain.gain.linearRampToValueAtTime(0.085, now + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -408,47 +813,207 @@
       osc.stop(now + 0.12);
     }
 
-    playSplashDeath() {
+    // Playful bouncy spring pad launch
+    playSpring() {
       const ctx = this._ensureContext();
       if (!ctx) return;
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(320, now);
-      osc.frequency.exponentialRampToValueAtTime(90, now + 0.24);
+      const ovGain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.17);
+
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(420, now);
+      overtone.frequency.exponentialRampToValueAtTime(1180, now + 0.16);
+      ovGain.gain.value = 0.25;
+
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.12, now + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      osc.connect(gain);
+      overtone.connect(ovGain);
+      ovGain.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      overtone.start(now);
+      osc.stop(now + 0.26);
+      overtone.stop(now + 0.26);
+    }
+
+    // Magical crystalline rune portal warp
+    playPortal() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [587.33, 880.0, 1174.66, 1567.98].forEach((freq, idx) => {
+        const start = now + idx * 0.036;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, start + 0.18);
+        gain.gain.setValueAtTime(0.0008, start);
+        gain.gain.linearRampToValueAtTime(0.085, start + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.26);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.28);
+      });
+    }
+
+    // Soft temple breeze whoosh when riding upward wind fan
+    playWindPulse() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this._getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(620, now);
+      bp.frequency.exponentialRampToValueAtTime(1250, now + 0.24);
+      bp.Q.value = 2.4;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0008, now);
+      gain.gain.linearRampToValueAtTime(0.055, now + 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.3);
+    }
+
+    // Sparkling crystalline temple gem chime (D-minor harmonic triad)
+    playGem() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [587.33, 880.0, 1174.66].forEach((freq, idx) => {
+        const start = now + idx * 0.045;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === 2 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.11, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.26);
+      });
+    }
+
+    // Warm wooden/stone lever latch click
+    playLever() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(88, now + 0.085);
+      filter.type = 'lowpass';
+      filter.frequency.value = 650;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.16, now + 0.007);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    }
+
+    // Soft steam-splash + gentle descending sigh
+    playSplashDeath() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(349.23, now);
+      osc.frequency.exponentialRampToValueAtTime(146.83, now + 0.26);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.1, now + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.28);
+      osc.stop(now + 0.3);
+
+      const hiss = ctx.createBufferSource();
+      hiss.buffer = this._getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1600, now);
+      bp.frequency.exponentialRampToValueAtTime(520, now + 0.22);
+      bp.Q.value = 1.2;
+      const hGain = ctx.createGain();
+      hGain.gain.setValueAtTime(0.001, now);
+      hGain.gain.linearRampToValueAtTime(0.12, now + 0.012);
+      hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      hiss.connect(bp);
+      bp.connect(hGain);
+      hGain.connect(ctx.destination);
+      hiss.start(now);
+      hiss.stop(now + 0.25);
     }
 
-    // Heroic celebratory fanfare for Firewater level clear
+    // Radiant D-major victory harp glissando + chord bloom for Firewater level clear
     playLevelClear() {
       const ctx = this._ensureContext();
       if (!ctx) return;
 
       const now = ctx.currentTime;
-      const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
-      notes.forEach((freq, idx) => {
-        const start = now + idx * 0.085;
+      const arpNotes = [293.66, 369.99, 440.0, 587.33, 739.99, 880.0, 1174.66];
+      arpNotes.forEach((freq, idx) => {
+        const start = now + idx * 0.068;
         const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
         const gain = ctx.createGain();
-        osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+        osc.type = idx >= 4 ? 'sine' : 'triangle';
         osc.frequency.setValueAtTime(freq, start);
+        filter.type = 'lowpass';
+        filter.frequency.value = 3200;
 
-        const dur = idx === notes.length - 1 ? 0.58 : 0.24;
+        const dur = idx === arpNotes.length - 1 ? 0.95 : 0.42;
         gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.16, start + 0.014);
+        gain.gain.linearRampToValueAtTime(idx === arpNotes.length - 1 ? 0.14 : 0.11, start + 0.012);
         gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
 
-        osc.connect(gain);
+        osc.connect(filter);
+        filter.connect(gain);
         gain.connect(ctx.destination);
         osc.start(start);
-        osc.stop(start + dur + 0.02);
+        osc.stop(start + dur + 0.04);
+      });
+
+      // Warm sustained triumph chord underneath
+      [293.66, 440.0, 587.33, 739.99].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + 0.34);
+        gain.gain.setValueAtTime(0.0001, now + 0.34);
+        gain.gain.linearRampToValueAtTime(0.045, now + 0.5);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + 0.34);
+        osc.stop(now + 1.5);
       });
     }
 

@@ -167,7 +167,9 @@
     fwLevelTitle: document.getElementById('fw-level-title'),
     fwGemsCounter: document.getElementById('fw-gems-counter'),
     fwHudLevels: document.getElementById('fw-hud-levels'),
+    btnFwHudRestart: document.getElementById('btn-fw-hud-restart'),
     btnFwBgm: document.getElementById('btn-fw-bgm'),
+    btnFwLandscape: document.getElementById('btn-fw-landscape'),
     btnFwFullscreen: document.getElementById('btn-fw-fullscreen'),
     btnFwSoloTry: document.getElementById('btn-fw-solo-try'),
     fwClearOverlay: document.getElementById('fw-clear-overlay'),
@@ -273,6 +275,7 @@
     fwSoloTry: false,
     fwSoloCompleted: new Set(),
     fwFullscreen: false,
+    fwLandscapeRot: false,
     confirmMode: loadConfirmMode(),
     showNumbers: false,
     showForbidden: true,
@@ -363,7 +366,7 @@
       showToast(
         hasNext
           ? `🎉 第 ${idx + 1} 关试玩通关！已解锁第 ${idx + 2} 关`
-          : '🏆 全部 5 关试玩通关！快拉微信好友一起联机吧！',
+          : `🏆 全部 ${global.FirewaterLevels.LEVELS.length} 关试玩通关！快拉微信好友一起联机吧！`,
         3400
       );
       renderRoom();
@@ -966,33 +969,71 @@
     return Number(state.room.firewater.maxUnlockedLevel) || 0;
   }
 
-  function setFirewaterFullscreen(enabled) {
+  function setFirewaterFullscreen(enabled, { landscapeRotate = false } = {}) {
     const next = Boolean(enabled) && isFirewaterRoom();
-    state.fwFullscreen = next;
-    el.roomView.classList.toggle('fw-immersive', next);
-    el.btnFwFullscreen.classList.toggle('active', next);
-    el.btnFwFullscreen.textContent = next ? '退出全屏' : '全屏';
+    const isCurrentlyPortrait = global.innerHeight > global.innerWidth;
+    const shouldRotate = next && landscapeRotate && isCurrentlyPortrait;
 
-    // Use native browser Fullscreen API where supported (desktop / Android),
-    // while CSS .fw-immersive handles iOS WeChat WebView seamlessly too.
+    state.fwFullscreen = next;
+    state.fwLandscapeRot = shouldRotate;
+
+    el.roomView.classList.toggle('fw-immersive', next);
+    el.roomView.classList.toggle('fw-landscape-rot', shouldRotate);
+    el.btnFwFullscreen.classList.toggle('active', next && !shouldRotate);
+    el.btnFwFullscreen.textContent = next && !shouldRotate ? '退出全屏' : '全屏';
+    el.btnFwLandscape.classList.toggle('active', shouldRotate);
+    el.btnFwLandscape.textContent = shouldRotate ? '恢复竖屏' : '横屏';
+
     if (next) {
       if (!document.fullscreenElement && el.roomView.requestFullscreen) {
-        el.roomView.requestFullscreen().catch(() => {});
+        el.roomView.requestFullscreen()
+          .then(() => {
+            if (landscapeRotate && global.screen?.orientation?.lock) {
+              global.screen.orientation.lock('landscape').catch(() => {});
+            }
+          })
+          .catch(() => {});
       }
-    } else if (document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
+    } else {
+      if (global.screen?.orientation?.unlock) {
+        try {
+          global.screen.orientation.unlock();
+        } catch {
+          // ignore
+        }
+      }
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
     }
 
     requestAnimationFrame(() => firewaterGame.resize());
-    setTimeout(() => firewaterGame.resize(), 120);
+    setTimeout(() => firewaterGame.resize(), 140);
   }
+
+  // If the phone physically rotates to landscape while manual 90deg rotation is active,
+  // remove CSS rotation so it never double-rotates.
+  global.addEventListener('resize', () => {
+    if (state.fwLandscapeRot && global.innerWidth >= global.innerHeight) {
+      state.fwLandscapeRot = false;
+      el.roomView.classList.remove('fw-landscape-rot');
+      el.btnFwLandscape.classList.remove('active');
+      el.btnFwLandscape.textContent = '横屏';
+    }
+    if (state.room) {
+      requestAnimationFrame(() => resizeActiveBoard());
+    }
+  });
 
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && state.fwFullscreen) {
       state.fwFullscreen = false;
-      el.roomView.classList.remove('fw-immersive');
+      state.fwLandscapeRot = false;
+      el.roomView.classList.remove('fw-immersive', 'fw-landscape-rot');
       el.btnFwFullscreen.classList.remove('active');
       el.btnFwFullscreen.textContent = '全屏';
+      el.btnFwLandscape.classList.remove('active');
+      el.btnFwLandscape.textContent = '横屏';
       requestAnimationFrame(() => firewaterGame.resize());
     }
   });
@@ -1228,7 +1269,7 @@
           });
 
           if (!hasNext) {
-            el.fwClearTitle.textContent = '🎉 全部 5 关完美通关！';
+            el.fwClearTitle.textContent = `🎉 全部 ${fw.totalLevels} 关完美通关！`;
           } else {
             el.fwClearTitle.textContent = `第 ${fw.levelIndex + 1} 关通关！`;
           }
@@ -1239,7 +1280,7 @@
           } else {
             el.fwClearSub.textContent = hasNext
               ? `试玩通关！已解锁第 ${fw.levelIndex + 2} 关`
-              : '全部 5 关试玩通关！快邀好友联机挑战吧！';
+              : `全部 ${fw.totalLevels} 关试玩通关！快邀好友联机挑战吧！`;
           }
 
           el.btnFwNext.classList.toggle('hidden', !hasNext);
@@ -2058,14 +2099,33 @@
     renderRoom();
   });
 
+  el.btnFwHudRestart.addEventListener('click', () => {
+    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+      firewaterGame.loadLevel(firewaterGame.levelIndex, null, { resetChars: true });
+      renderRoom();
+    } else {
+      sendWS({ type: 'fw_restart' });
+    }
+  });
+
   el.btnFwBgm.addEventListener('click', () => {
     const on = sound.toggleBgm();
     renderRoom();
     showToast(on ? '已开启神殿背景音乐 🎵' : '已关闭背景音乐');
   });
 
+  el.btnFwLandscape.addEventListener('click', () => {
+    if (state.fwLandscapeRot) {
+      setFirewaterFullscreen(false);
+    } else if (global.innerHeight > global.innerWidth) {
+      setFirewaterFullscreen(true, { landscapeRotate: true });
+    } else {
+      setFirewaterFullscreen(!state.fwFullscreen, { landscapeRotate: false });
+    }
+  });
+
   el.btnFwFullscreen.addEventListener('click', () => {
-    setFirewaterFullscreen(!state.fwFullscreen);
+    setFirewaterFullscreen(!state.fwFullscreen, { landscapeRotate: false });
   });
 
   global.addEventListener('keydown', (e) => {

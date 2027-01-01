@@ -107,7 +107,7 @@
                 <span class="game-tab-icon firewater-icon">🔥</span>
                 <span class="game-tab-info">
                   <span class="game-tab-title">森林冰火人</span>
-                  <span class="game-tab-sub">双人 5 关协作</span>
+                  <span class="game-tab-sub">双人 6 关机关</span>
                 </span>
               </button>
             </div>
@@ -172,7 +172,7 @@
 
           <!-- Firewater level & coop info -->
           <div id="firewater-rule-section" class="rule-section hidden">
-            <span class="field-label">神殿闯关进度（5 关逐关解锁）</span>
+            <span class="field-label">神殿闯关进度（6 关逐关解锁）</span>
             <div class="fw-journey-preview">
               <span class="fw-journey-step active">1. 初入神殿</span>
               <span class="fw-journey-arrow">→</span>
@@ -182,10 +182,12 @@
               <span class="fw-journey-arrow">→</span>
               <span class="fw-journey-step">🔒4. 推箱沼泽</span>
               <span class="fw-journey-arrow">→</span>
-              <span class="fw-journey-step">🔒5. 终章</span>
+              <span class="fw-journey-step">🔒5. 风门秘殿</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒6. 终章</span>
             </div>
             <div class="xiangqi-note fw-rule-note">
-              从第 1 关出发，只有通过前一关才能解锁下一关！房主控火娃、搭档控冰娃，支持一键全屏畅玩。
+              6 大神殿机关（弹跳垫、上升风道、符文传送门、双向传送带、巡逻浮台、双锁金门），逐关解锁，支持全屏与横屏畅玩！
             </div>
           </div>
 
@@ -304,9 +306,16 @@
               <button class="fw-mini-lvl locked" type="button" data-level="2">🔒3</button>
               <button class="fw-mini-lvl locked" type="button" data-level="3">🔒4</button>
               <button class="fw-mini-lvl locked" type="button" data-level="4">🔒5</button>
+              <button class="fw-mini-lvl locked" type="button" data-level="5">🔒6</button>
             </div>
+            <button id="btn-fw-hud-restart" class="fw-fs-btn fw-immersive-only" type="button" title="重来本关">
+              重来
+            </button>
             <button id="btn-fw-bgm" class="fw-fs-btn active" type="button" title="背景音乐开关">
               🎵
+            </button>
+            <button id="btn-fw-landscape" class="fw-fs-btn" type="button" title="切换横屏游玩">
+              横屏
             </button>
             <button id="btn-fw-fullscreen" class="fw-fs-btn" type="button" title="切换全屏游玩">
               全屏
