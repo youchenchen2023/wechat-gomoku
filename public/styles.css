@@ -1242,7 +1242,6 @@ body {
   left: 50% !important;
   right: auto !important;
   bottom: auto !important;
-  inset: auto !important;
   width: 100vh !important;
   width: 100dvh !important;
   height: 100vw !important;
@@ -1428,6 +1427,12 @@ body {
     opacity: 0.8;
     height: 50px;
     min-width: 64px;
+  }
+
+  .room-view.firewater-room #btn-fw-solo-switch {
+    padding: 5px 10px;
+    font-size: 11.5px;
+    opacity: 0.84;
   }
 
   .room-view.firewater-room .fw-kbd-hint {

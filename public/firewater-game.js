@@ -1422,16 +1422,18 @@
       ctx.fillStyle = '#3a4236';
       ctx.fillRect(sp.x - 2, baseY - 4, sp.w + 4, 4);
 
-      // Animated coiled bronze spring zig-zag
+      // Animated coiled bronze spring zig-zag (cleanly interpolated between base and bounce cap)
+      const yBot = baseY - 4;
+      const yTop = topY + 6;
       ctx.strokeStyle = '#c9a66b';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       const cx = sp.x + sp.w / 2;
       const span = sp.w * 0.28;
-      ctx.moveTo(cx - span, baseY - 4);
-      ctx.lineTo(cx + span, (baseY - 4 + topY + 5) * 0.65);
-      ctx.lineTo(cx - span, (baseY - 4 + topY + 5) * 0.35);
-      ctx.lineTo(cx + span, topY + 5);
+      ctx.moveTo(cx - span, yBot);
+      ctx.lineTo(cx + span, yBot * 0.67 + yTop * 0.33);
+      ctx.lineTo(cx - span, yBot * 0.33 + yTop * 0.67);
+      ctx.lineTo(cx + span, yTop);
       ctx.stroke();
 
       // Golden-jade curved bounce cap
