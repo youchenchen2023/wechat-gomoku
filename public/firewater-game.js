@@ -127,11 +127,12 @@
         if (stageW <= 0 || stageH <= 0) return;
 
         const roomView = stage.closest('.room-view');
+        const isRotated = Boolean(roomView?.classList.contains('fw-landscape-rot'));
         const isMobileNativeLandscape =
           global.innerHeight <= 540 && global.innerWidth > global.innerHeight;
         const isImmersive = Boolean(
           roomView?.classList.contains('fw-immersive') ||
-          roomView?.classList.contains('fw-landscape-rot') ||
+          isRotated ||
           isMobileNativeLandscape
         );
 
@@ -145,9 +146,11 @@
         }
 
         const aspect = WORLD_W / WORLD_H; // 1.6
-        const maxW = isImmersive ? stageW : Math.min(stageW, 1480);
+        const availW = isRotated ? stageW : Math.min(stageW, global.innerWidth);
+        const availH = isRotated ? stageH : Math.min(stageH, global.innerHeight);
+        const maxW = isImmersive ? availW : Math.min(stageW, 1480);
         const maxH = isImmersive
-          ? stageH
+          ? availH
           : Math.max(180, Math.min(stageH - reservedHeight, 920));
 
         let boxW = maxW;
