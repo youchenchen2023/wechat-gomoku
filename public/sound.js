@@ -99,6 +99,54 @@
       noise.start(now);
     }
 
+    // Heavier wooden capture thump for Chinese Chess
+    playCapture() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(68, now + 0.09);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.32, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+
+      this.playStone(true);
+    }
+
+    // Dramatic double-strike chime for "将军!"
+    playCheck() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      [740, 587.33].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = now + idx * 0.1;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.18, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.26);
+      });
+    }
+
     // Gentle pentatonic win/loss chime
     playWin(isVictory = true) {
       const ctx = this._ensureContext();

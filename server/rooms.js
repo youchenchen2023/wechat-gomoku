@@ -19,10 +19,18 @@ const {
   rebuildBoard,
   oppositeColor,
 } = require('./game');
+const xiangqi = require('./xiangqi');
+
+const GAME_GOMOKU = 'gomoku';
+const GAME_XIANGQI = 'xiangqi';
 
 const MAX_NICKNAME_LEN = 12;
-const ROOM_IDLE_DISCONNECTED_MS = 30 * 60 * 1000; // 30 min if nobody connected
-const ROOM_IDLE_MAX_MS = 4 * 60 * 60 * 1000;      // 4 hours max inactivity
+const ROOM_IDLE_DISCONNECTED_MS = 30 * 60 * 1000;
+const ROOM_IDLE_MAX_MS = 4 * 60 * 60 * 1000;
+
+function normalizeGameType(raw) {
+  return raw === GAME_XIANGQI ? GAME_XIANGQI : GAME_GOMOKU;
+}
 
 function sanitizeNickname(raw, fallback) {
   if (typeof raw !== 'string') {
@@ -82,12 +90,15 @@ class RoomManager {
   }
 
   _resetBoardForRound(room) {
-    room.board = createEmptyBoard();
+    room.board =
+      room.gameType === GAME_XIANGQI ? xiangqi.createInitialBoard() : createEmptyBoard();
     room.moves = [];
-    room.turn = BLACK;
+    room.turn = 1; // 1 = Black (Gomoku) or Red (Xiangqi)
     room.phase = 'normal';
     room.swapResolved = false;
     room.swappedThisRound = false;
+    room.inCheck = false;
+    room.legalMoves = {};
     room.winner = null;
     room.winReason = null;
     room.winningLine = null;
@@ -95,7 +106,20 @@ class RoomManager {
     room.forbiddenPoints = [];
   }
 
-  _refreshForbiddenPoints(room) {
+  _refreshDerivedState(room) {
+    if (room.gameType === GAME_XIANGQI) {
+      room.forbiddenPoints = [];
+      if (room.status === 'playing') {
+        room.inCheck = xiangqi.isSideInCheck(room.board, room.turn);
+        room.legalMoves = xiangqi.getAllLegalMovesMap(room.board, room.turn);
+      } else {
+        room.legalMoves = {};
+      }
+      return;
+    }
+
+    room.inCheck = false;
+    room.legalMoves = {};
     if (
       room.ruleMode === RULE_RENJU &&
       room.status === 'playing' &&
@@ -120,29 +144,38 @@ class RoomManager {
 
     const lastMove = room.moves.length > 0 ? room.moves[room.moves.length - 1] : null;
 
-    return {
+    const base = {
       roomId: room.id,
+      gameType: room.gameType,
       ruleMode: room.ruleMode,
       round: room.round,
       status: room.status,
       phase: room.phase,
       swappedThisRound: room.swappedThisRound,
-      boardSize: BOARD_SIZE,
+      boardSize: room.gameType === GAME_XIANGQI ? xiangqi.ROWS : BOARD_SIZE,
       turn: room.turn,
       moves: room.moves,
       lastMove,
       forbiddenPoints: room.forbiddenPoints,
+      inCheck: room.inCheck,
       winner: room.winner,
       winReason: room.winReason,
       winningLine: room.winningLine,
       pendingRequest: room.pendingRequest ? { ...room.pendingRequest } : null,
       players,
     };
+
+    if (room.gameType === GAME_XIANGQI) {
+      base.board = room.board;
+      base.legalMoves = room.legalMoves;
+    }
+
+    return base;
   }
 
   _broadcastRoom(room, event = null) {
     room.updatedAt = Date.now();
-    this._refreshForbiddenPoints(room);
+    this._refreshDerivedState(room);
     for (const player of room.players) {
       if (player.connected && player.ws) {
         const payload = {
@@ -202,6 +235,7 @@ class RoomManager {
     return {
       exists: true,
       roomId: room.id,
+      gameType: room.gameType,
       ruleMode: room.ruleMode,
       status: room.status,
       playerCount: room.players.length,
@@ -214,14 +248,16 @@ class RoomManager {
 
     const roomId = this._generateRoomId();
     const token = this._generateToken();
-    const nickname = sanitizeNickname(payload.nickname, '棋手一号');
-    const ruleMode = normalizeRuleMode(payload.ruleMode);
+    const gameType = normalizeGameType(payload.gameType);
+    const ruleMode = gameType === GAME_XIANGQI ? 'standard' : normalizeRuleMode(payload.ruleMode);
+    const defaultName = gameType === GAME_XIANGQI ? '红方棋手' : '棋手一号';
+    const nickname = sanitizeNickname(payload.nickname, defaultName);
 
     const player = {
       id: 'p1',
       token,
       nickname,
-      color: BLACK,
+      color: 1, // Gomoku Black or Xiangqi Red
       score: 0,
       connected: true,
       ws,
@@ -229,15 +265,18 @@ class RoomManager {
 
     const room = {
       id: roomId,
+      gameType,
       ruleMode,
       round: 1,
       status: 'waiting',
       phase: 'normal',
       swapResolved: false,
       swappedThisRound: false,
-      board: createEmptyBoard(),
+      board: gameType === GAME_XIANGQI ? xiangqi.createInitialBoard() : createEmptyBoard(),
       moves: [],
-      turn: BLACK,
+      turn: 1,
+      inCheck: false,
+      legalMoves: {},
       forbiddenPoints: [],
       winner: null,
       winReason: null,
@@ -285,7 +324,7 @@ class RoomManager {
         existingByToken.nickname = sanitizeNickname(payload.nickname, existingByToken.nickname);
       }
       this.socketMap.set(ws, { roomId: room.id, playerId: existingByToken.id });
-      this._refreshForbiddenPoints(room);
+      this._refreshDerivedState(room);
 
       ws.sendJSON({
         type: 'joined',
@@ -313,8 +352,15 @@ class RoomManager {
 
     const host = room.players[0];
     const newPlayerId = host && host.id === 'p1' ? 'p2' : 'p1';
-    const newColor = host ? oppositeColor(host.color) : BLACK;
-    const defaultName = newColor === WHITE ? '棋手二号' : '棋手一号';
+    const newColor = host ? oppositeColor(host.color) : 1;
+    const defaultName =
+      room.gameType === GAME_XIANGQI
+        ? newColor === 2
+          ? '黑方棋手'
+          : '红方棋手'
+        : newColor === WHITE
+          ? '棋手二号'
+          : '棋手一号';
     const nickname = sanitizeNickname(payload.nickname, defaultName);
     const newToken = this._generateToken();
 
@@ -335,7 +381,7 @@ class RoomManager {
     }
 
     this.socketMap.set(ws, { roomId: room.id, playerId: newPlayer.id });
-    this._refreshForbiddenPoints(room);
+    this._refreshDerivedState(room);
 
     ws.sendJSON({
       type: 'joined',
@@ -377,7 +423,7 @@ class RoomManager {
     player.ws = ws;
     player.connected = true;
     this.socketMap.set(ws, { roomId: room.id, playerId: player.id });
-    this._refreshForbiddenPoints(room);
+    this._refreshDerivedState(room);
 
     ws.sendJSON({
       type: 'joined',
@@ -413,8 +459,12 @@ class RoomManager {
       return;
     }
 
-    if (room.pendingRequest && room.pendingRequest.type === 'undo') {
-      this._sendError(ws, 'UNDO_PENDING', '请先处理当前的悔棋请求');
+    if (room.pendingRequest && (room.pendingRequest.type === 'undo' || room.pendingRequest.type === 'draw')) {
+      const msg =
+        room.pendingRequest.type === 'undo'
+          ? '请先处理当前的悔棋请求'
+          : '请先处理当前的求和请求';
+      this._sendError(ws, 'REQUEST_PENDING', msg);
       return;
     }
 
@@ -423,6 +473,72 @@ class RoomManager {
       return;
     }
 
+    if (room.gameType === GAME_XIANGQI) {
+      this._placeXiangqiMove(ws, room, player, payload);
+      return;
+    }
+
+    this._placeGomokuMove(ws, room, player, payload);
+  }
+
+  _placeXiangqiMove(ws, room, player, payload) {
+    const fromRow = Number(payload.fromRow);
+    const fromCol = Number(payload.fromCol);
+    const toRow = Number(payload.toRow);
+    const toCol = Number(payload.toCol);
+
+    const res = xiangqi.applyMove(room.board, fromRow, fromCol, toRow, toCol, player.color);
+    if (!res.ok) {
+      this._sendError(ws, res.code, res.message);
+      return;
+    }
+
+    const move = {
+      fromRow,
+      fromCol,
+      toRow,
+      toCol,
+      piece: res.piece,
+      pieceName: res.pieceName,
+      captured: res.captured,
+      capturedName: res.capturedName,
+      color: player.color,
+      moveNumber: room.moves.length + 1,
+      inCheck: res.inCheck,
+    };
+    room.moves.push(move);
+    room.inCheck = res.inCheck;
+
+    if (res.outcome) {
+      room.status = 'finished';
+      room.winner = res.outcome.winner;
+      room.winReason = res.outcome.winReason;
+      room.winningLine = null;
+      player.score += 1;
+
+      this._broadcastRoom(room, {
+        kind: 'game_over',
+        move,
+        winner: player.color,
+        winnerNickname: player.nickname,
+        winReason: res.outcome.winReason,
+        inCheck: res.inCheck,
+        captured: res.captured,
+      });
+      return;
+    }
+
+    room.turn = oppositeColor(player.color);
+    this._broadcastRoom(room, {
+      kind: 'move',
+      move,
+      byPlayerId: player.id,
+      inCheck: res.inCheck,
+      captured: res.captured,
+    });
+  }
+
+  _placeGomokuMove(ws, room, player, payload) {
     const row = Number(payload.row);
     const col = Number(payload.col);
     if (!isValidCoord(row, col)) {
@@ -435,7 +551,6 @@ class RoomManager {
       return;
     }
 
-    // Official Renju tournament rules enforcement
     if (room.ruleMode === RULE_RENJU) {
       if (room.moves.length === 0 && (row !== TENGEN.row || col !== TENGEN.col)) {
         this._sendError(ws, 'MUST_PLAY_TENGEN', '正规赛事规则：黑棋第 1 手必须落在天元 H8');
@@ -499,7 +614,6 @@ class RoomManager {
 
     room.turn = oppositeColor(player.color);
 
-    // Official Renju 3-move swap decision for White after Black's 3rd move
     if (room.ruleMode === RULE_RENJU && room.moves.length === 3 && !room.swapResolved) {
       room.phase = 'swap_decision';
       this._broadcastRoom(room, {
@@ -525,7 +639,7 @@ class RoomManager {
     }
 
     const { room, player } = ctx;
-    if (room.status !== 'playing' || room.phase !== 'swap_decision') {
+    if (room.gameType !== GAME_GOMOKU || room.status !== 'playing' || room.phase !== 'swap_decision') {
       this._sendError(ws, 'NO_SWAP_PENDING', '当前不在三手交换阶段');
       return;
     }
@@ -544,7 +658,7 @@ class RoomManager {
         p.color = oppositeColor(p.color);
       }
       room.swappedThisRound = true;
-      room.turn = WHITE; // New White (original Black) now plays move 4
+      room.turn = WHITE;
       this._broadcastRoom(room, {
         kind: 'swap_accepted',
         byPlayerId: player.id,
@@ -629,22 +743,24 @@ class RoomManager {
     if (accept && requester) {
       const stepsToPop = Math.min(req.steps, room.moves.length);
       room.moves.splice(room.moves.length - stepsToPop, stepsToPop);
-      room.board = rebuildBoard(room.moves);
 
-      // If undoing back before the 3-move swap point in Renju mode, revert any swap cleanly
-      if (room.ruleMode === RULE_RENJU && room.moves.length < 3) {
-        if (room.swappedThisRound) {
-          for (const p of room.players) {
-            p.color = oppositeColor(p.color);
+      if (room.gameType === GAME_XIANGQI) {
+        room.board = xiangqi.rebuildBoard(room.moves);
+      } else {
+        room.board = rebuildBoard(room.moves);
+        if (room.ruleMode === RULE_RENJU && room.moves.length < 3) {
+          if (room.swappedThisRound) {
+            for (const p of room.players) {
+              p.color = oppositeColor(p.color);
+            }
+            room.swappedThisRound = false;
           }
-          room.swappedThisRound = false;
+          room.swapResolved = false;
+          room.phase = 'normal';
         }
-        room.swapResolved = false;
-        room.phase = 'normal';
       }
 
-      // Next turn follows move parity (even moves => BLACK, odd moves => WHITE)
-      room.turn = room.moves.length % 2 === 0 ? BLACK : WHITE;
+      room.turn = room.moves.length % 2 === 0 ? 1 : 2;
 
       this._broadcastRoom(room, {
         kind: 'undo_accepted',
@@ -654,6 +770,78 @@ class RoomManager {
     } else {
       this._broadcastRoom(room, {
         kind: 'undo_rejected',
+        byNickname: player.nickname,
+      });
+    }
+  }
+
+  requestDraw(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      this._sendError(ws, 'NOT_IN_ROOM', '你当前不在任何房间中');
+      return;
+    }
+    const { room, player, opponent } = ctx;
+    if (room.status !== 'playing') {
+      this._sendError(ws, 'GAME_NOT_PLAYING', '只有在对局进行中才能求和');
+      return;
+    }
+    if (room.phase === 'swap_decision') {
+      this._sendError(ws, 'SWAP_PENDING', '请先完成三手交换选择');
+      return;
+    }
+    if (!opponent || !opponent.connected) {
+      this._sendError(ws, 'OPPONENT_OFFLINE', '对方暂不在线，无法发起求和');
+      return;
+    }
+    if (room.pendingRequest) {
+      this._sendError(ws, 'REQUEST_PENDING', '当前已有待处理的请求');
+      return;
+    }
+
+    room.pendingRequest = {
+      type: 'draw',
+      fromPlayerId: player.id,
+      fromNickname: player.nickname,
+    };
+
+    this._broadcastRoom(room, {
+      kind: 'draw_requested',
+      fromPlayerId: player.id,
+      fromNickname: player.nickname,
+    });
+  }
+
+  respondDraw(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      return;
+    }
+    const { room, player } = ctx;
+    if (!room.pendingRequest || room.pendingRequest.type !== 'draw') {
+      this._sendError(ws, 'NO_PENDING_DRAW', '当前没有待处理的求和请求');
+      return;
+    }
+    if (room.pendingRequest.fromPlayerId === player.id) {
+      this._sendError(ws, 'INVALID_RESPONDER', '不能回复自己发起的求和请求');
+      return;
+    }
+
+    const accept = Boolean(payload.accept);
+    room.pendingRequest = null;
+
+    if (accept) {
+      room.status = 'finished';
+      room.winner = 0;
+      room.winReason = 'draw_agreed';
+      room.winningLine = null;
+      this._broadcastRoom(room, {
+        kind: 'draw_accepted',
+        byNickname: player.nickname,
+      });
+    } else {
+      this._broadcastRoom(room, {
+        kind: 'draw_rejected',
         byNickname: player.nickname,
       });
     }
@@ -827,7 +1015,7 @@ class RoomManager {
     }
 
     const remaining = room.players[0];
-    remaining.color = BLACK;
+    remaining.color = 1;
     remaining.score = 0;
     room.round = 1;
     room.status = 'waiting';
@@ -874,6 +1062,9 @@ class RoomManager {
 
 module.exports = {
   RoomManager,
+  GAME_GOMOKU,
+  GAME_XIANGQI,
+  normalizeGameType,
   sanitizeNickname,
   normalizeRoomId,
 };

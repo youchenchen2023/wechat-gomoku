@@ -171,6 +171,12 @@ function createApp(options = {}) {
           case 'respond_undo':
             roomManager.respondUndo(ws, msg);
             break;
+          case 'request_draw':
+            roomManager.requestDraw(ws);
+            break;
+          case 'respond_draw':
+            roomManager.respondDraw(ws, msg);
+            break;
           case 'cancel_request':
             roomManager.cancelRequest(ws);
             break;

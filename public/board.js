@@ -110,6 +110,7 @@
     }
 
     resize() {
+      if (this.canvas.classList.contains('hidden')) return;
       const parent = this.canvas.parentElement;
       if (!parent) return;
 

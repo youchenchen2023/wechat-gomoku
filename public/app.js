@@ -111,11 +111,16 @@
 
     // Lobby
     inviteEntryBox: document.getElementById('invite-entry-box'),
+    inviteEntryBadge: document.getElementById('invite-entry-badge'),
     inviteEntryCode: document.getElementById('invite-entry-code'),
     btnDirectJoin: document.getElementById('btn-direct-join'),
     btnDismissInvite: document.getElementById('btn-dismiss-invite'),
     lobbyStandardActions: document.getElementById('lobby-standard-actions'),
     inputNickname: document.getElementById('input-nickname'),
+    btnGameGomoku: document.getElementById('btn-game-gomoku'),
+    btnGameXiangqi: document.getElementById('btn-game-xiangqi'),
+    gomokuRuleSection: document.getElementById('gomoku-rule-section'),
+    xiangqiRuleNote: document.getElementById('xiangqi-rule-note'),
     btnRuleRenju: document.getElementById('btn-rule-renju'),
     btnRuleFree: document.getElementById('btn-rule-free'),
     btnCreateRoom: document.getElementById('btn-create-room'),
@@ -130,6 +135,7 @@
     headerRoomCode: document.getElementById('header-room-code'),
     roomConnDot: document.getElementById('room-conn-dot'),
     btnToggleForbidden: document.getElementById('btn-toggle-forbidden'),
+    btnToggleHints: document.getElementById('btn-toggle-hints'),
     btnToggleNumbers: document.getElementById('btn-toggle-numbers'),
     btnToggleSound: document.getElementById('btn-toggle-sound'),
     iconSoundOn: document.getElementById('icon-sound-on'),
@@ -140,13 +146,18 @@
     opponentStone: document.getElementById('opponent-stone'),
     opponentName: document.getElementById('opponent-name'),
     opponentOnlineTag: document.getElementById('opponent-online-tag'),
+    opponentCheckTag: document.getElementById('opponent-check-tag'),
     opponentRole: document.getElementById('opponent-role'),
     opponentTurnBadge: document.getElementById('opponent-turn-badge'),
     opponentScore: document.getElementById('opponent-score'),
 
     // Board & overlays
+    boardFrame: document.getElementById('board-frame'),
     boardCanvas: document.getElementById('board-canvas'),
+    xiangqiCanvas: document.getElementById('xiangqi-canvas'),
+    checkCallout: document.getElementById('check-callout'),
     waitingOverlay: document.getElementById('waiting-overlay'),
+    waitingTitle: document.getElementById('waiting-title'),
     waitingRoomCode: document.getElementById('waiting-room-code'),
     btnWaitingCopy: document.getElementById('btn-waiting-copy'),
 
@@ -175,6 +186,7 @@
     selfStone: document.getElementById('self-stone'),
     selfName: document.getElementById('self-name'),
     btnEditName: document.getElementById('btn-edit-name'),
+    selfCheckTag: document.getElementById('self-check-tag'),
     selfRole: document.getElementById('self-role'),
     selfTurnBadge: document.getElementById('self-turn-badge'),
     selfScore: document.getElementById('self-score'),
@@ -182,6 +194,8 @@
     // Action bar
     btnUndo: document.getElementById('btn-undo'),
     btnUndoLabel: document.getElementById('btn-undo-label'),
+    btnDraw: document.getElementById('btn-draw'),
+    btnDrawLabel: document.getElementById('btn-draw-label'),
     btnResign: document.getElementById('btn-resign'),
     btnRematch: document.getElementById('btn-rematch'),
     btnRematchLabel: document.getElementById('btn-rematch-label'),
@@ -223,20 +237,21 @@
     room: null,
 
     inviteRoomFromUrl: null,
+    selectedGameType: 'gomoku',
     selectedRuleMode: 'renju',
     confirmMode: loadConfirmMode(),
     showNumbers: false,
     showForbidden: true,
+    showXiangqiHints: true,
     previewCoord: null,
 
-    activeModalKind: null, // 'undo_incoming' | 'rematch_incoming' | 'resign' | 'rename'
+    activeModalKind: null,
     modalHandlers: null,
   };
 
-  // Unlock WeChat WebView audio on first gesture
   document.addEventListener('pointerdown', () => sound.unlock(), { once: true, passive: true });
 
-  // ==================== TOAST ====================
+  // ==================== TOAST & CHECK CALLOUT ====================
   let toastTimer = null;
   function showToast(message, duration = 2600) {
     el.toast.textContent = message;
@@ -247,10 +262,46 @@
     }, duration);
   }
 
-  // ==================== BOARD INIT ====================
-  const board = new global.GomokuBoard(el.boardCanvas, {
-    onSelect: (coord) => handleBoardTap(coord),
+  let checkCalloutTimer = null;
+  function flashCheckCallout() {
+    el.checkCallout.classList.remove('hidden');
+    if (checkCalloutTimer) clearTimeout(checkCalloutTimer);
+    checkCalloutTimer = setTimeout(() => {
+      el.checkCallout.classList.add('hidden');
+    }, 1200);
+  }
+
+  // ==================== BOARDS INIT ====================
+  const gomokuBoard = new global.GomokuBoard(el.boardCanvas, {
+    onSelect: (coord) => handleGomokuTap(coord),
   });
+
+  const xiangqiBoard = new global.XiangqiBoard(el.xiangqiCanvas, {
+    onMove: ({ fromRow, fromCol, toRow, toCol }) => {
+      sendWS({ type: 'move', fromRow, fromCol, toRow, toCol });
+    },
+    onInvalidTap: (reason) => {
+      if (reason === 'NOT_YOUR_TURN') {
+        showToast('现在是对方回合，请稍候');
+      } else if (reason === 'MUST_RESOLVE_CHECK') {
+        showToast('正在被将军，必须先应将（不能送将）');
+      } else if (reason === 'ILLEGAL_TARGET') {
+        showToast('该落点不符合象棋走法或会导致老将照面');
+      }
+    },
+  });
+
+  function isXiangqiRoom(room = state.room) {
+    return Boolean(room && room.gameType === 'xiangqi');
+  }
+
+  function resizeActiveBoard() {
+    if (isXiangqiRoom()) {
+      xiangqiBoard.resize();
+    } else {
+      gomokuBoard.resize();
+    }
+  }
 
   // ==================== URL & INVITE HELPERS ====================
   function getInviteUrl(roomId) {
@@ -273,18 +324,22 @@
       }
       global.history.replaceState({}, '', url.toString());
     } catch {
-      // ignore history errors
+      // ignore
     }
 
     if (roomId) {
-      document.title = `房号 ${roomId} · 木韵五子棋（点开直接对弈）`;
+      const titleGame = isXiangqiRoom() ? '中国象棋' : '五子棋';
+      document.title = `房号 ${roomId} · 木韵${titleGame}（点开直接对弈）`;
     } else {
-      document.title = '木韵五子棋 · 微信好友联机对战';
+      document.title = '木韵棋社 · 五子棋 & 中国象棋微信联机';
     }
   }
 
   function buildInviteText(roomId) {
     const link = getInviteUrl(roomId);
+    if (isXiangqiRoom()) {
+      return `来杀一盘中国象棋！点开链接直接进房对弈：\n${link}\n房间号：${roomId}`;
+    }
     const modeLabel =
       state.room && state.room.ruleMode === 'free' ? '休闲无禁手' : '正规赛事（有禁手）';
     return `来下一局${modeLabel}五子棋！点开链接直接进房对弈：\n${link}\n房间号：${roomId}`;
@@ -347,7 +402,6 @@
       setConnectionUI('online');
       startPingLoop();
 
-      // Reconnect active room automatically
       if (state.roomId && state.playerToken) {
         sendWS({
           type: 'reconnect',
@@ -379,7 +433,7 @@
     });
 
     ws.addEventListener('error', () => {
-      // close event handles reconnect
+      // handled by close
     });
   }
 
@@ -419,7 +473,6 @@
     return false;
   }
 
-  // Re-sync immediately when returning from another WeChat chat
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
@@ -450,7 +503,8 @@
         state.playerToken = msg.playerToken;
         state.room = msg.state;
         state.previewCoord = null;
-        board.setPreview(null);
+        gomokuBoard.setPreview(null);
+        xiangqiBoard.clearSelection();
 
         saveToken(msg.roomId, msg.playerToken);
         updateBrowserUrl(msg.roomId);
@@ -495,6 +549,7 @@
   function handleRoomEvent(event, room) {
     if (!event) return;
     const self = room.players.find((p) => p.isSelf);
+    const xiangqiMode = isXiangqiRoom(room);
 
     switch (event.kind) {
       case 'player_joined':
@@ -519,20 +574,28 @@
       case 'opponent_left':
         closeGenericModal();
         state.previewCoord = null;
-        board.setPreview(null);
+        gomokuBoard.setPreview(null);
+        xiangqiBoard.clearSelection();
         sound.playNotice();
         showToast(`「${event.nickname}」已退出房间`);
         break;
 
       case 'move':
         state.previewCoord = null;
-        board.setPreview(null);
-        sound.playStone(event.byPlayerId === state.playerId);
+        gomokuBoard.setPreview(null);
+        if (xiangqiMode && event.inCheck) {
+          sound.playCheck();
+          flashCheckCallout();
+        } else if (xiangqiMode && event.captured) {
+          sound.playCapture();
+        } else {
+          sound.playStone(event.byPlayerId === state.playerId);
+        }
         break;
 
       case 'swap_prompt':
         state.previewCoord = null;
-        board.setPreview(null);
+        gomokuBoard.setPreview(null);
         sound.playStone(event.byPlayerId === state.playerId);
         if (self && self.color === 2) {
           showToast('已落第 3 手！轮到你决定是否三手交换黑白');
@@ -553,12 +616,17 @@
 
       case 'game_over': {
         state.previewCoord = null;
-        board.setPreview(null);
+        gomokuBoard.setPreview(null);
+        xiangqiBoard.clearSelection();
         closeGenericModal();
         const didWin = self && event.winner === self.color;
         sound.playWin(didWin || event.winner === 0);
         if (event.winReason === 'draw') {
           showToast('棋盘已满，本局和棋！');
+        } else if (event.winReason === 'checkmate') {
+          showToast(didWin ? '绝杀获胜！精彩对局！' : `「${event.winnerNickname}」绝杀获胜`);
+        } else if (event.winReason === 'stalemate') {
+          showToast(didWin ? '困毙对手获胜！' : `「${event.winnerNickname}」困毙获胜`);
         } else {
           showToast(didWin ? '恭喜你，五子连珠获胜！' : `「${event.winnerNickname}」五子连珠获胜`);
         }
@@ -567,7 +635,8 @@
 
       case 'resigned': {
         state.previewCoord = null;
-        board.setPreview(null);
+        gomokuBoard.setPreview(null);
+        xiangqiBoard.clearSelection();
         closeGenericModal();
         const didWin = self && event.winner === self.color;
         sound.playWin(didWin);
@@ -579,6 +648,24 @@
         break;
       }
 
+      case 'draw_requested':
+        if (event.fromPlayerId !== state.playerId) {
+          sound.playNotice();
+        }
+        break;
+
+      case 'draw_accepted':
+        closeGenericModal();
+        xiangqiBoard.clearSelection();
+        sound.playWin(true);
+        showToast('双方协议和棋！');
+        break;
+
+      case 'draw_rejected':
+        closeGenericModal();
+        showToast(`「${event.byNickname}」拒绝了求和请求，继续对弈`);
+        break;
+
       case 'undo_requested':
         if (event.fromPlayerId !== state.playerId) {
           sound.playNotice();
@@ -587,7 +674,8 @@
 
       case 'undo_accepted':
         state.previewCoord = null;
-        board.setPreview(null);
+        gomokuBoard.setPreview(null);
+        xiangqiBoard.clearSelection();
         closeGenericModal();
         sound.playNotice();
         showToast(`悔棋成功，已撤回 ${event.steps} 步`);
@@ -606,10 +694,15 @@
 
       case 'rematch_started':
         state.previewCoord = null;
-        board.setPreview(null);
+        gomokuBoard.setPreview(null);
+        xiangqiBoard.clearSelection();
         closeGenericModal();
         sound.playNotice();
-        showToast(`第 ${event.round} 局开始！双方已互换黑白先后手`);
+        showToast(
+          xiangqiMode
+            ? `第 ${event.round} 局开始！双方已互换红黑先后手`
+            : `第 ${event.round} 局开始！双方已互换黑白先后手`
+        );
         break;
 
       case 'rematch_rejected':
@@ -633,7 +726,7 @@
   function showRoomView() {
     el.lobbyView.classList.add('hidden');
     el.roomView.classList.remove('hidden');
-    requestAnimationFrame(() => board.resize());
+    requestAnimationFrame(() => resizeActiveBoard());
   }
 
   function clearCurrentRoomToLobby() {
@@ -642,7 +735,8 @@
     state.playerToken = null;
     state.room = null;
     state.previewCoord = null;
-    board.setPreview(null);
+    gomokuBoard.setPreview(null);
+    xiangqiBoard.clearSelection();
     closeGenericModal();
     closeInviteModal();
     updateBrowserUrl(null);
@@ -669,47 +763,82 @@
       state.room.phase !== 'swap_decision' &&
       self &&
       state.room.turn === self.color &&
-      !(state.room.pendingRequest && state.room.pendingRequest.type === 'undo')
+      !(
+        state.room.pendingRequest &&
+        (state.room.pendingRequest.type === 'undo' || state.room.pendingRequest.type === 'draw')
+      )
     );
+  }
+
+  function renderStoneBadge(badgeEl, xiangqiMode, color) {
+    if (xiangqiMode) {
+      badgeEl.className = `stone-badge ${color === 1 ? 'xiangqi-red' : 'xiangqi-black'}`;
+      badgeEl.textContent = color === 1 ? '帅' : '将';
+    } else {
+      badgeEl.className = `stone-badge ${color === 1 ? 'black' : 'white'}`;
+      badgeEl.textContent = '';
+    }
   }
 
   function renderRoom() {
     const room = state.room;
     if (!room) return;
 
+    const xiangqiMode = isXiangqiRoom(room);
+    const isRenju = !xiangqiMode && room.ruleMode !== 'free';
     const { self, opponent } = getPlayers();
     const myTurn = isMyTurn();
 
+    // Switch visible canvas & board frame mode
+    el.boardFrame.classList.toggle('xiangqi-frame', xiangqiMode);
+    el.boardCanvas.classList.toggle('hidden', xiangqiMode);
+    el.xiangqiCanvas.classList.toggle('hidden', !xiangqiMode);
+
     // Header
-    const isRenju = room.ruleMode !== 'free';
     el.headerRoomCode.textContent = formatRoomCode(room.roomId);
     el.waitingRoomCode.textContent = formatRoomCode(room.roomId);
+    el.waitingTitle.textContent = xiangqiMode ? '等待好友加入象棋房' : '等待好友加入五子棋房';
+
     el.btnToggleForbidden.classList.toggle('hidden', !isRenju);
     el.btnToggleForbidden.classList.toggle('active', state.showForbidden);
+    el.btnToggleHints.classList.toggle('hidden', !xiangqiMode);
+    el.btnToggleHints.classList.toggle('active', state.showXiangqiHints);
+    el.btnToggleNumbers.classList.toggle('hidden', xiangqiMode);
+    el.btnToggleNumbers.classList.toggle('active', state.showNumbers);
 
     // Waiting overlay
-    if (room.status === 'waiting') {
-      el.waitingOverlay.classList.remove('hidden');
-    } else {
-      el.waitingOverlay.classList.add('hidden');
-    }
+    el.waitingOverlay.classList.toggle('hidden', room.status !== 'waiting');
 
     // Self card
     if (self) {
       el.selfName.textContent = self.nickname;
-      el.selfStone.className = `stone-badge ${self.color === 1 ? 'black' : 'white'}`;
-      const ruleShort = isRenju ? '赛事禁手' : '无禁手';
-      el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
+      renderStoneBadge(el.selfStone, xiangqiMode, self.color);
+      if (xiangqiMode) {
+        el.selfRole.textContent = `${self.color === 1 ? '红方 · 先手' : '黑方 · 后手'} · 第 ${room.round} 局 · 中国象棋`;
+      } else {
+        const ruleShort = isRenju ? '赛事禁手' : '无禁手';
+        el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
+      }
       el.selfScore.textContent = String(self.score);
       el.selfCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === self.color);
       el.selfTurnBadge.classList.toggle('hidden', !(room.status === 'playing' && room.turn === self.color));
+      el.selfCheckTag.classList.toggle(
+        'hidden',
+        !(xiangqiMode && room.status === 'playing' && room.inCheck && room.turn === self.color)
+      );
     }
 
     // Opponent card
     if (opponent) {
       el.opponentName.textContent = opponent.nickname;
-      el.opponentStone.className = `stone-badge ${opponent.color === 1 ? 'black' : 'white'}`;
-      el.opponentRole.textContent = opponent.color === 1 ? '黑棋 · 先手' : '白棋 · 后手';
+      renderStoneBadge(el.opponentStone, xiangqiMode, opponent.color);
+      el.opponentRole.textContent = xiangqiMode
+        ? opponent.color === 1
+          ? '红方 · 先手'
+          : '黑方 · 后手'
+        : opponent.color === 1
+          ? '黑棋 · 先手'
+          : '白棋 · 后手';
       el.opponentScore.textContent = String(opponent.score);
       el.opponentOnlineTag.classList.toggle('hidden', opponent.connected);
       el.opponentCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === opponent.color);
@@ -717,57 +846,83 @@
         'hidden',
         !(room.status === 'playing' && room.turn === opponent.color && opponent.connected)
       );
+      el.opponentCheckTag.classList.toggle(
+        'hidden',
+        !(xiangqiMode && room.status === 'playing' && room.inCheck && room.turn === opponent.color)
+      );
     } else {
-      const oppColor = self && self.color === 1 ? 'white' : 'black';
+      const oppColor = self && self.color === 1 ? 2 : 1;
       el.opponentName.textContent = '等待好友加入...';
-      el.opponentStone.className = `stone-badge ${oppColor}`;
-      el.opponentRole.textContent = oppColor === 'white' ? '白棋 · 后手' : '黑棋 · 先手';
+      renderStoneBadge(el.opponentStone, xiangqiMode, oppColor);
+      el.opponentRole.textContent = xiangqiMode
+        ? oppColor === 2
+          ? '黑方 · 后手'
+          : '红方 · 先手'
+        : oppColor === 2
+          ? '白棋 · 后手'
+          : '黑棋 · 先手';
       el.opponentScore.textContent = '0';
       el.opponentOnlineTag.classList.add('hidden');
+      el.opponentCheckTag.classList.add('hidden');
       el.opponentCard.classList.remove('active-turn');
       el.opponentTurnBadge.classList.add('hidden');
     }
 
-    // Board state
-    const isTengenGuide = Boolean(isRenju && room.moves.length === 0 && myTurn);
-    board.setShowForbidden(isRenju && state.showForbidden);
-    board.setState({
-      moves: room.moves,
-      lastMove: room.lastMove,
-      winningLine: room.winningLine,
-      forbiddenPoints: isRenju ? room.forbiddenPoints : [],
-      tengenGuide: isTengenGuide,
-      interactive: myTurn,
-      selfColor: self ? self.color : 1,
-    });
-
-    if (!myTurn && state.previewCoord) {
-      state.previewCoord = null;
-      board.setPreview(null);
-    }
-
-    // Renju 3-move swap bar
-    if (room.status === 'playing' && room.phase === 'swap_decision') {
-      const amWhite = Boolean(self && self.color === 2);
-      el.swapBar.classList.remove('hidden');
-      if (amWhite) {
-        el.swapBarText.textContent = '三手可交换：观察前 3 手，是否与对方互换黑白？';
-        el.swapBarActions.classList.remove('hidden');
-      } else {
-        el.swapBarText.textContent = '三手可交换阶段：等待白方决定是否互换黑白...';
-        el.swapBarActions.classList.add('hidden');
-      }
-    } else {
-      el.swapBar.classList.add('hidden');
-    }
-
-    // Contextual confirm move bar
-    if (state.previewCoord && myTurn) {
-      const coordName = global.formatGomokuCoord(state.previewCoord.row, state.previewCoord.col);
-      el.confirmMoveLabel.textContent = `预选落点 ${coordName}（再点一次或点确认落子）`;
-      el.confirmMoveBar.classList.remove('hidden');
-    } else {
+    // Active Board update
+    if (xiangqiMode) {
+      xiangqiBoard.setShowHints(state.showXiangqiHints);
+      xiangqiBoard.setState({
+        board: room.board,
+        lastMove: room.lastMove,
+        legalMoves: room.legalMoves,
+        inCheck: room.inCheck,
+        turn: room.turn,
+        selfColor: self ? self.color : 1,
+        interactive: myTurn,
+      });
       el.confirmMoveBar.classList.add('hidden');
+      el.swapBar.classList.add('hidden');
+    } else {
+      const isTengenGuide = Boolean(isRenju && room.moves.length === 0 && myTurn);
+      gomokuBoard.setShowForbidden(isRenju && state.showForbidden);
+      gomokuBoard.setState({
+        moves: room.moves,
+        lastMove: room.lastMove,
+        winningLine: room.winningLine,
+        forbiddenPoints: isRenju ? room.forbiddenPoints : [],
+        tengenGuide: isTengenGuide,
+        interactive: myTurn,
+        selfColor: self ? self.color : 1,
+      });
+
+      if (!myTurn && state.previewCoord) {
+        state.previewCoord = null;
+        gomokuBoard.setPreview(null);
+      }
+
+      // Renju 3-move swap bar
+      if (room.status === 'playing' && room.phase === 'swap_decision') {
+        const amWhite = Boolean(self && self.color === 2);
+        el.swapBar.classList.remove('hidden');
+        if (amWhite) {
+          el.swapBarText.textContent = '三手可交换：观察前 3 手，是否与对方互换黑白？';
+          el.swapBarActions.classList.remove('hidden');
+        } else {
+          el.swapBarText.textContent = '三手可交换阶段：等待白方决定是否互换黑白...';
+          el.swapBarActions.classList.add('hidden');
+        }
+      } else {
+        el.swapBar.classList.add('hidden');
+      }
+
+      // Gomoku anti-misclick confirmation bar
+      if (state.previewCoord && myTurn) {
+        const coordName = global.formatGomokuCoord(state.previewCoord.row, state.previewCoord.col);
+        el.confirmMoveLabel.textContent = `预选落点 ${coordName}（再点一次或点确认落子）`;
+        el.confirmMoveBar.classList.remove('hidden');
+      } else {
+        el.confirmMoveBar.classList.add('hidden');
+      }
     }
 
     // Pending requests (outbound bar vs inbound modal)
@@ -776,10 +931,13 @@
     const isInboundReq = Boolean(req && self && req.fromPlayerId !== self.id);
 
     if (isOutboundReq) {
-      el.pendingBarText.textContent =
-        req.type === 'undo'
-          ? `已请求悔棋（撤回 ${req.steps} 步），等待对方同意...`
-          : '已发出「再来一局」邀请，等待对方同意...';
+      if (req.type === 'undo') {
+        el.pendingBarText.textContent = `已请求悔棋（撤回 ${req.steps} 步），等待对方同意...`;
+      } else if (req.type === 'draw') {
+        el.pendingBarText.textContent = '已发起求和请求，等待对方回复...';
+      } else {
+        el.pendingBarText.textContent = '已发出「再来一局」邀请，等待对方同意...';
+      }
       el.pendingBar.classList.remove('hidden');
     } else {
       el.pendingBar.classList.add('hidden');
@@ -796,11 +954,22 @@
           onCancel: () => sendWS({ type: 'respond_undo', accept: false }),
           onConfirm: () => sendWS({ type: 'respond_undo', accept: true }),
         });
+      } else if (req.type === 'draw' && state.activeModalKind !== 'draw_incoming') {
+        openGenericModal({
+          kind: 'draw_incoming',
+          title: '对方提议和棋',
+          desc: `「${req.fromNickname}」向你请求求和，是否同意本局和棋？`,
+          cancelText: '拒绝求和',
+          confirmText: '同意和棋',
+          onCancel: () => sendWS({ type: 'respond_draw', accept: false }),
+          onConfirm: () => sendWS({ type: 'respond_draw', accept: true }),
+        });
       } else if (req.type === 'rematch' && state.activeModalKind !== 'rematch_incoming') {
+        const swapDesc = xiangqiMode ? '双方将自动互换红黑先后手' : '双方将自动互换黑白先后手';
         openGenericModal({
           kind: 'rematch_incoming',
           title: '再来一局邀请',
-          desc: `「${req.fromNickname}」邀请再来一局！下一局双方将自动互换黑白先后手。`,
+          desc: `「${req.fromNickname}」邀请再来一局！下一局${swapDesc}。`,
           cancelText: '暂不',
           confirmText: '同意开局',
           onCancel: () => sendWS({ type: 'respond_rematch', accept: false }),
@@ -809,6 +978,7 @@
       }
     } else if (
       state.activeModalKind === 'undo_incoming' ||
+      state.activeModalKind === 'draw_incoming' ||
       state.activeModalKind === 'rematch_incoming'
     ) {
       closeGenericModal();
@@ -819,8 +989,11 @@
       const winnerPlayer = room.players.find((p) => p.color === room.winner);
       const reasonMap = {
         five: '五子连珠',
+        checkmate: '绝杀',
+        stalemate: '困毙',
         resign: '对方认输',
         draw: '棋盘已满和棋',
+        draw_agreed: '双方协议和棋',
       };
       const reasonText = reasonMap[room.winReason] || '对局结束';
 
@@ -831,7 +1004,7 @@
       } else {
         el.resultTitle.textContent = `${winnerPlayer ? winnerPlayer.nickname : '对方'} 获胜`;
       }
-      el.resultSubtitle.textContent = `${reasonText} · 第 ${room.round} 局 · 共 ${room.moves.length} 手`;
+      el.resultSubtitle.textContent = `${reasonText} · 第 ${room.round} 局 · 共 ${room.moves.length} 步`;
 
       if (isOutboundReq && req.type === 'rematch') {
         el.btnBannerRematch.textContent = '等待对方...';
@@ -860,8 +1033,17 @@
       (room.moves.length >= 2 || (room.moves.length === 1 && room.moves[0].color === self.color))
     );
 
+    const canDraw = Boolean(
+      xiangqiMode &&
+      room.status === 'playing' &&
+      opponent &&
+      opponent.connected &&
+      !req
+    );
+
     if (room.status === 'finished') {
       el.btnUndo.classList.add('hidden');
+      el.btnDraw.classList.add('hidden');
       el.btnResign.classList.add('hidden');
       el.btnRematch.classList.remove('hidden');
       el.btnRematch.disabled = !(opponent && opponent.connected) || (isOutboundReq && req.type === 'rematch');
@@ -871,10 +1053,13 @@
           : isInboundReq && req.type === 'rematch'
             ? '同意再战'
             : '再来一局';
+      el.btnConfirmMode.classList.toggle('hidden', xiangqiMode);
     } else {
       el.btnUndo.classList.remove('hidden');
       el.btnResign.classList.remove('hidden');
       el.btnRematch.classList.add('hidden');
+      el.btnDraw.classList.toggle('hidden', !xiangqiMode);
+      el.btnConfirmMode.classList.toggle('hidden', xiangqiMode);
 
       if (isOutboundReq && req.type === 'undo') {
         el.btnUndo.disabled = false;
@@ -883,28 +1068,34 @@
         el.btnUndo.disabled = !canUndo;
         el.btnUndoLabel.textContent = '悔棋';
       }
+
+      if (isOutboundReq && req.type === 'draw') {
+        el.btnDraw.disabled = false;
+        el.btnDrawLabel.textContent = '取消求和';
+      } else {
+        el.btnDraw.disabled = !canDraw;
+        el.btnDrawLabel.textContent = '求和';
+      }
+
       el.btnResign.disabled = room.status !== 'playing';
     }
 
-    // Confirm mode & sound & move numbers indicators
     el.btnConfirmModeLabel.textContent = state.confirmMode ? '防误触:开' : '防误触:关';
     el.btnConfirmMode.classList.toggle('active-state', state.confirmMode);
-    el.btnToggleNumbers.classList.toggle('active', state.showNumbers);
     el.iconSoundOn.classList.toggle('hidden', !sound.enabled);
     el.iconSoundOff.classList.toggle('hidden', sound.enabled);
 
-    // Adjust action bar grid columns cleanly
     const visibleButtons = Array.from(document.querySelectorAll('.action-bar .action-btn')).filter(
       (b) => !b.classList.contains('hidden')
     ).length;
     document.querySelector('.action-bar').style.gridTemplateColumns = `repeat(${visibleButtons}, 1fr)`;
 
-    requestAnimationFrame(() => board.resize());
+    requestAnimationFrame(() => resizeActiveBoard());
   }
 
-  // ==================== BOARD INTERACTION ====================
-  function handleBoardTap(coord) {
-    if (!state.room) return;
+  // ==================== GOMOKU BOARD INTERACTION ====================
+  function handleGomokuTap(coord) {
+    if (!state.room || isXiangqiRoom()) return;
     if (state.room.status !== 'playing') return;
     if (state.room.phase === 'swap_decision') {
       showToast('请先完成三手可交换选择');
@@ -921,18 +1112,17 @@
       return;
     }
 
-    if (board.isOccupied(coord.row, coord.col)) {
+    if (gomokuBoard.isOccupied(coord.row, coord.col)) {
       return;
     }
 
-    // Tournament mode helpful guidance & forbidden-point block
     if (state.room.ruleMode !== 'free') {
       if (state.room.moves.length === 0 && (coord.row !== 7 || coord.col !== 7)) {
         showToast('正规赛事规则：黑棋第 1 手必须落在天元 H8');
         return;
       }
       if (self.color === 1) {
-        const forbidden = board.getForbiddenAt(coord.row, coord.col);
+        const forbidden = gomokuBoard.getForbiddenAt(coord.row, coord.col);
         if (forbidden) {
           showToast(`此处为黑棋「${forbidden.label}」，正规赛事禁止落子`);
           return;
@@ -941,28 +1131,27 @@
     }
 
     if (!state.confirmMode) {
-      submitMove(coord.row, coord.col);
+      submitGomokuMove(coord.row, coord.col);
       return;
     }
 
-    // Two-step anti-misclick confirmation
     if (
       state.previewCoord &&
       state.previewCoord.row === coord.row &&
       state.previewCoord.col === coord.col
     ) {
-      submitMove(coord.row, coord.col);
+      submitGomokuMove(coord.row, coord.col);
       return;
     }
 
     state.previewCoord = { row: coord.row, col: coord.col, color: self.color };
-    board.setPreview(state.previewCoord);
+    gomokuBoard.setPreview(state.previewCoord);
     renderRoom();
   }
 
-  function submitMove(row, col) {
+  function submitGomokuMove(row, col) {
     state.previewCoord = null;
-    board.setPreview(null);
+    gomokuBoard.setPreview(null);
     sendWS({ type: 'move', row, col });
   }
 
@@ -1017,17 +1206,31 @@
     el.inviteModal.classList.add('hidden');
   }
 
-  // ==================== EVENT LISTENERS ====================
-  // Lobby nickname persistence
+  // ==================== LOBBY CONTROLS ====================
   el.inputNickname.value = getSavedNickname();
   el.inputNickname.addEventListener('input', () => {
     saveNickname(el.inputNickname.value.trim());
   });
 
-  // Restrict room code input to digits
   el.inputRoomId.addEventListener('input', () => {
     el.inputRoomId.value = el.inputRoomId.value.replace(/\D/g, '').slice(0, 6);
   });
+
+  function setGameType(type) {
+    state.selectedGameType = type === 'xiangqi' ? 'xiangqi' : 'gomoku';
+    const isXiangqi = state.selectedGameType === 'xiangqi';
+
+    el.btnGameGomoku.classList.toggle('active', !isXiangqi);
+    el.btnGameGomoku.setAttribute('aria-selected', String(!isXiangqi));
+    el.btnGameXiangqi.classList.toggle('active', isXiangqi);
+    el.btnGameXiangqi.setAttribute('aria-selected', String(isXiangqi));
+
+    el.gomokuRuleSection.classList.toggle('hidden', isXiangqi);
+    el.xiangqiRuleNote.classList.toggle('hidden', !isXiangqi);
+    el.btnCreateRoom.textContent = isXiangqi
+      ? '创建象棋房间 · 邀好友'
+      : '创建五子棋房间 · 邀好友';
+  }
 
   function setRuleMode(mode) {
     state.selectedRuleMode = mode === 'free' ? 'free' : 'renju';
@@ -1038,13 +1241,20 @@
     el.btnRuleFree.setAttribute('aria-checked', String(!isRenju));
   }
 
+  el.btnGameGomoku.addEventListener('click', () => setGameType('gomoku'));
+  el.btnGameXiangqi.addEventListener('click', () => setGameType('xiangqi'));
   el.btnRuleRenju.addEventListener('click', () => setRuleMode('renju'));
   el.btnRuleFree.addEventListener('click', () => setRuleMode('free'));
 
   el.btnCreateRoom.addEventListener('click', () => {
     const nickname = el.inputNickname.value.trim();
     saveNickname(nickname);
-    sendWS({ type: 'create_room', nickname, ruleMode: state.selectedRuleMode });
+    sendWS({
+      type: 'create_room',
+      nickname,
+      gameType: state.selectedGameType,
+      ruleMode: state.selectedRuleMode,
+    });
   });
 
   el.joinForm.addEventListener('submit', (e) => {
@@ -1081,7 +1291,7 @@
     el.lobbyStandardActions.classList.remove('hidden');
   });
 
-  // Room controls
+  // ==================== ROOM CONTROLS ====================
   el.btnLeaveRoom.addEventListener('click', () => {
     if (state.room && state.room.status === 'playing') {
       openGenericModal({
@@ -1113,14 +1323,21 @@
 
   el.btnToggleForbidden.addEventListener('click', () => {
     state.showForbidden = !state.showForbidden;
-    board.setShowForbidden(state.showForbidden);
+    gomokuBoard.setShowForbidden(state.showForbidden);
     renderRoom();
     showToast(state.showForbidden ? '已开启黑棋禁手红叉提示' : '已隐藏禁手红叉（仍严格执行禁手拦截）');
   });
 
+  el.btnToggleHints.addEventListener('click', () => {
+    state.showXiangqiHints = !state.showXiangqiHints;
+    xiangqiBoard.setShowHints(state.showXiangqiHints);
+    renderRoom();
+    showToast(state.showXiangqiHints ? '已开启象棋可走位置提示' : '已关闭落点提示（仍严格校验规则）');
+  });
+
   el.btnToggleNumbers.addEventListener('click', () => {
     state.showNumbers = !state.showNumbers;
-    board.setShowNumbers(state.showNumbers);
+    gomokuBoard.setShowNumbers(state.showNumbers);
     renderRoom();
   });
 
@@ -1147,7 +1364,7 @@
     }
     if (!state.confirmMode && state.previewCoord) {
       state.previewCoord = null;
-      board.setPreview(null);
+      gomokuBoard.setPreview(null);
     }
     renderRoom();
     showToast(state.confirmMode ? '已开启防误触：先点选再确认落子' : '已关闭防误触：点击即落子');
@@ -1155,13 +1372,13 @@
 
   el.btnCancelPreview.addEventListener('click', () => {
     state.previewCoord = null;
-    board.setPreview(null);
+    gomokuBoard.setPreview(null);
     renderRoom();
   });
 
   el.btnConfirmMove.addEventListener('click', () => {
     if (state.previewCoord) {
-      submitMove(state.previewCoord.row, state.previewCoord.col);
+      submitGomokuMove(state.previewCoord.row, state.previewCoord.col);
     }
   });
 
@@ -1182,6 +1399,28 @@
       return;
     }
     sendWS({ type: 'request_undo' });
+  });
+
+  el.btnDraw.addEventListener('click', () => {
+    if (!state.room) return;
+    const { self } = getPlayers();
+    if (
+      state.room.pendingRequest &&
+      state.room.pendingRequest.type === 'draw' &&
+      self &&
+      state.room.pendingRequest.fromPlayerId === self.id
+    ) {
+      sendWS({ type: 'cancel_request' });
+      return;
+    }
+    openGenericModal({
+      kind: 'draw_confirm',
+      title: '向对方请求求和？',
+      desc: '发送后需对方同意才会判定本局和棋。',
+      cancelText: '再下几步',
+      confirmText: '发出求和',
+      onConfirm: () => sendWS({ type: 'request_draw' }),
+    });
   });
 
   el.btnResign.addEventListener('click', () => {
@@ -1232,7 +1471,6 @@
     });
   });
 
-  // Generic modal buttons
   el.modalBtnCancel.addEventListener('click', () => {
     const handler = state.modalHandlers && state.modalHandlers.onCancel;
     closeGenericModal();
@@ -1245,7 +1483,6 @@
     if (handler) handler();
   });
 
-  // Invite modal buttons
   el.btnCloseInviteModal.addEventListener('click', closeInviteModal);
   el.inviteModal.addEventListener('click', (e) => {
     if (e.target === el.inviteModal) closeInviteModal();
@@ -1266,20 +1503,37 @@
   });
 
   // ==================== BOOTSTRAP ====================
+  async function loadInviteMetadata(roomId) {
+    try {
+      const res = await fetch(`/api/room/${roomId}`);
+      if (!res.ok) return;
+      const info = await res.json();
+      if (info && info.exists) {
+        if (info.gameType === 'xiangqi') {
+          el.inviteEntryBadge.textContent = '好友邀请你下中国象棋';
+        } else {
+          el.inviteEntryBadge.textContent =
+            info.ruleMode === 'free' ? '好友邀请你下五子棋（无禁手）' : '好友邀请你下五子棋（正规赛事）';
+        }
+      }
+    } catch {
+      // ignore metadata fetch failure
+    }
+  }
+
   function bootstrap() {
     const params = new URLSearchParams(global.location.search);
     const roomParam = (params.get('room') || '').replace(/\D/g, '').slice(0, 6);
 
     if (roomParam.length === 6) {
       const existingToken = loadToken(roomParam);
-      if (existingToken) {
-        // Check whether user already belongs to this room (e.g. refreshed in WeChat)
-        state.inviteRoomFromUrl = roomParam;
-        el.inviteEntryCode.textContent = formatRoomCode(roomParam);
-        el.inviteEntryBox.classList.remove('hidden');
-        el.lobbyStandardActions.classList.add('hidden');
+      state.inviteRoomFromUrl = roomParam;
+      el.inviteEntryCode.textContent = formatRoomCode(roomParam);
+      el.inviteEntryBox.classList.remove('hidden');
+      el.lobbyStandardActions.classList.add('hidden');
+      loadInviteMetadata(roomParam);
 
-        // Auto-attempt joining/reconnecting seamlessly when returning via own sessionStorage token
+      if (existingToken) {
         let hasSessionTabToken = false;
         try {
           hasSessionTabToken = Boolean(global.sessionStorage.getItem(tokenKey(roomParam)));
@@ -1294,11 +1548,6 @@
             playerToken: existingToken,
           };
         }
-      } else {
-        state.inviteRoomFromUrl = roomParam;
-        el.inviteEntryCode.textContent = formatRoomCode(roomParam);
-        el.inviteEntryBox.classList.remove('hidden');
-        el.lobbyStandardActions.classList.add('hidden');
       }
     }
 

@@ -334,3 +334,81 @@ test('Renju tournament mode: Tengen move 1, 3-move swap, forbidden move hint & r
     await app.close();
   }
 });
+
+test('Xiangqi multiplayer lifecycle: create, join, moves, undo, draw agreement, rematch swaps Red/Black', async () => {
+  const app = createApp({ heartbeatMs: 0, cleanupIntervalMs: 0 });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+  let c1;
+  let c2;
+
+  try {
+    c1 = await createTestClient(wsUrl);
+    c2 = await createTestClient(wsUrl);
+
+    c1.send({ type: 'create_room', nickname: '红帅', gameType: 'xiangqi' });
+    const j1 = await c1.next((m) => m.type === 'joined');
+    assert.equal(j1.state.gameType, 'xiangqi');
+    assert.equal(j1.state.board.length, 10);
+
+    // Room summary API exposes gameType
+    const summaryRes = await fetch(`http://127.0.0.1:${port}/api/room/${j1.roomId}`);
+    const summary = await summaryRes.json();
+    assert.equal(summary.gameType, 'xiangqi');
+
+    c2.send({ type: 'join_room', roomId: j1.roomId, nickname: '黑将' });
+    const j2 = await c2.next((m) => m.type === 'joined');
+    assert.equal(j2.state.status, 'playing');
+    assert.ok(Object.keys(j2.state.legalMoves).length > 0);
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
+
+    // Red plays Central Cannon (炮八平五: (7,1) -> (7,4))
+    c1.send({ type: 'move', fromRow: 7, fromCol: 1, toRow: 7, toCol: 4 });
+    const m1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    assert.equal(m1.state.board[7][4], 'C');
+    assert.equal(m1.state.board[7][1], null);
+
+    // Black responds with Knight (馬8进7: (0,7) -> (2,6))
+    c2.send({ type: 'move', fromRow: 0, fromCol: 7, toRow: 2, toCol: 6 });
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    const m2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    assert.equal(m2.state.board[2][6], 'n');
+
+    // Red requests undo (2 plies) -> Black accepts -> board back to initial state
+    c1.send({ type: 'request_undo' });
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'undo_requested');
+    c2.send({ type: 'respond_undo', accept: true });
+    const afterUndo = await c1.next((m) => m.type === 'state' && m.event?.kind === 'undo_accepted');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'undo_accepted');
+    assert.equal(afterUndo.state.moves.length, 0);
+    assert.equal(afterUndo.state.board[7][1], 'C');
+    assert.equal(afterUndo.state.board[0][7], 'n');
+
+    // Draw offer flow
+    c1.send({ type: 'request_draw' });
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'draw_requested');
+    c2.send({ type: 'respond_draw', accept: true });
+    const drawState = await c1.next((m) => m.type === 'state' && m.event?.kind === 'draw_accepted');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'draw_accepted');
+    assert.equal(drawState.state.status, 'finished');
+    assert.equal(drawState.state.winner, 0);
+    assert.equal(drawState.state.winReason, 'draw_agreed');
+
+    // Rematch swaps Red (1) and Black (2)
+    c1.send({ type: 'request_rematch' });
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'rematch_requested');
+    c2.send({ type: 'respond_rematch', accept: true });
+    const r2P1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'rematch_started');
+    const r2P2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'rematch_started');
+    assert.equal(r2P1.state.round, 2);
+    assert.equal(r2P1.state.players.find((p) => p.isSelf).color, 2); // c1 is now Black
+    assert.equal(r2P2.state.players.find((p) => p.isSelf).color, 1); // c2 is now Red
+  } finally {
+    if (c1) await c1.close();
+    if (c2) await c2.close();
+    await app.close();
+  }
+});
