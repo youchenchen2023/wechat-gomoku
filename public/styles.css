@@ -285,23 +285,21 @@ body {
 
 .game-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
 }
 
 .game-tab {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 10px 6px 9px;
+  gap: 9px;
+  padding: 9px 10px;
   border-radius: 12px;
   border: 1.5px solid var(--border-soft);
   background: #fffdf9;
   color: var(--ink-primary);
   font-family: inherit;
-  text-align: center;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
@@ -344,11 +342,47 @@ body {
   box-shadow: 0 2px 6px rgba(165, 28, 22, 0.32);
 }
 
+.game-tab-icon.firewater-icon {
+  background: linear-gradient(135deg, #f05a28 0%, #f05a28 48%, #259be8 52%, #259be8 100%);
+  color: #ffffff;
+  font-size: 15px;
+  box-shadow: 0 2px 6px rgba(42, 74, 112, 0.28);
+}
+
 .game-tab-info {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
+}
+
+.fw-level-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.fw-level-pill {
+  border: 1.5px solid var(--border-soft);
+  background: #fffdf9;
+  color: var(--ink-secondary);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.fw-level-pill.active {
+  background: var(--accent-jade);
+  border-color: var(--accent-jade);
+  color: #ffffff;
+}
+
+.fw-rule-note {
+  margin-bottom: 0;
 }
 
 .game-tab-title {
@@ -713,6 +747,25 @@ body {
   box-shadow: 0 2px 6px rgba(16, 68, 134, 0.34);
 }
 
+.stone-badge.fw-fire,
+.stone-badge.fw-water {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: #ffffff;
+}
+
+.stone-badge.fw-fire {
+  background: radial-gradient(circle at 32% 28%, #ffb74d 0%, #f04e23 55%, #a8200c 100%);
+  box-shadow: 0 2px 6px rgba(214, 62, 24, 0.36);
+}
+
+.stone-badge.fw-water {
+  background: radial-gradient(circle at 32% 28%, #9be7ff 0%, #239be8 55%, #0f569c 100%);
+  box-shadow: 0 2px 6px rgba(24, 128, 206, 0.36);
+}
+
 .check-tag {
   background: #cf3628;
   color: #ffffff;
@@ -844,19 +897,176 @@ body {
   justify-content: center;
 }
 
-.board-frame.xiangqi-frame {
+.board-frame.xiangqi-frame,
+.board-frame.firewater-frame {
   aspect-ratio: auto;
+}
+
+.board-frame.firewater-frame {
+  max-width: 100%;
+  background: linear-gradient(145deg, #3a4738 0%, #242e23 100%);
 }
 
 #board-canvas,
 #xiangqi-canvas,
-#checkers-canvas {
+#checkers-canvas,
+#firewater-canvas {
   width: 100%;
   height: 100%;
   display: block;
   border-radius: 8px;
   touch-action: none;
   cursor: pointer;
+}
+
+/* Firewater HUD & Multi-Touch Arcade Pad */
+.fw-hud {
+  width: 100%;
+  max-width: 980px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  flex-shrink: 0;
+}
+
+.fw-hud-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.fw-level-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.fw-gems-counter {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.fw-hud-levels {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.fw-mini-lvl {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: #fffdf9;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.fw-mini-lvl.active {
+  background: var(--accent-jade);
+  border-color: var(--accent-jade);
+  color: #ffffff;
+}
+
+.fw-mini-lvl.cleared:not(.active) {
+  background: rgba(36, 120, 88, 0.14);
+  border-color: rgba(36, 120, 88, 0.35);
+  color: var(--accent-jade);
+}
+
+.fw-solo-btn {
+  margin-top: 8px;
+  font-size: 13.5px;
+}
+
+.fw-touch-pad {
+  width: 100%;
+  max-width: 980px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px;
+  flex-shrink: 0;
+  touch-action: none;
+}
+
+.fw-dpad {
+  display: flex;
+  gap: 10px;
+}
+
+.fw-pad-btn {
+  min-width: 68px;
+  height: 54px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-strong);
+  background: linear-gradient(180deg, #fffdf9 0%, #eee2cf 100%);
+  color: var(--ink-primary);
+  font-size: 20px;
+  font-weight: 800;
+  font-family: inherit;
+  box-shadow: 0 3px 8px rgba(72, 48, 22, 0.14);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fw-pad-btn.pressed,
+.fw-pad-btn:active {
+  transform: scale(0.95);
+  background: linear-gradient(180deg, #2b8966 0%, var(--accent-jade) 100%);
+  border-color: var(--accent-jade);
+  color: #ffffff;
+}
+
+.fw-jump-btn {
+  min-width: 96px;
+  font-size: 16px;
+  background: linear-gradient(180deg, #2d8f6b 0%, var(--accent-jade) 100%);
+  border-color: var(--accent-jade);
+  color: #ffffff;
+}
+
+.fw-pad-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.fw-kbd-hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+@media (max-width: 859px) {
+  .fw-kbd-hint {
+    display: none;
+  }
+}
+
+/* Wider room layout on desktop for widescreen 16:10 Firewater game */
+@media (min-width: 860px) and (min-height: 540px) {
+  .room-view.firewater-room {
+    max-width: 1320px;
+    grid-template-columns: minmax(0, 1fr) 270px;
+  }
 }
 
 .check-callout {

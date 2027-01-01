@@ -192,6 +192,27 @@ function createApp(options = {}) {
           case 'update_nickname':
             roomManager.updateNickname(ws, msg);
             break;
+          case 'fw_state':
+            roomManager.fwSyncState(ws, msg);
+            break;
+          case 'fw_gem':
+            roomManager.fwCollectGem(ws, msg);
+            break;
+          case 'fw_lever':
+            roomManager.fwToggleLever(ws, msg);
+            break;
+          case 'fw_death':
+            roomManager.fwReportDeath(ws, msg);
+            break;
+          case 'fw_restart':
+            roomManager.fwRestartLevel(ws);
+            break;
+          case 'fw_select_level':
+            roomManager.fwSelectLevel(ws, msg);
+            break;
+          case 'fw_swap_roles':
+            roomManager.fwSwapRoles(ws);
+            break;
           case 'leave_room':
             roomManager.leaveRoom(ws);
             break;

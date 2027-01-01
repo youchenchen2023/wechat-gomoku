@@ -21,10 +21,12 @@ const {
 } = require('./game');
 const xiangqi = require('./xiangqi');
 const checkers = require('./checkers');
+const firewater = require('./firewater');
 
 const GAME_GOMOKU = 'gomoku';
 const GAME_XIANGQI = 'xiangqi';
 const GAME_CHECKERS = 'checkers';
+const GAME_FIREWATER = 'firewater';
 
 const MAX_NICKNAME_LEN = 12;
 const ROOM_IDLE_DISCONNECTED_MS = 30 * 60 * 1000;
@@ -33,6 +35,7 @@ const ROOM_IDLE_MAX_MS = 4 * 60 * 60 * 1000;
 function normalizeGameType(raw) {
   if (raw === GAME_XIANGQI) return GAME_XIANGQI;
   if (raw === GAME_CHECKERS) return GAME_CHECKERS;
+  if (raw === GAME_FIREWATER) return GAME_FIREWATER;
   return GAME_GOMOKU;
 }
 
@@ -98,11 +101,16 @@ class RoomManager {
       room.board = xiangqi.createInitialBoard();
     } else if (room.gameType === GAME_CHECKERS) {
       room.board = checkers.createInitialBoard();
+    } else if (room.gameType === GAME_FIREWATER) {
+      room.board = null;
+      const keepCompleted = room.fw ? room.fw.completedLevels : [];
+      const keepLevel = room.fw ? room.fw.levelIndex : 0;
+      room.fw = firewater.createInitialFirewaterState(keepLevel, keepCompleted);
     } else {
       room.board = createEmptyBoard();
     }
     room.moves = [];
-    room.turn = 1; // 1 = Black (Gomoku) or Red (Xiangqi / Checkers)
+    room.turn = 1; // 1 = Black (Gomoku), Red (Xiangqi/Checkers), Fireboy (Firewater)
     room.phase = 'normal';
     room.swapResolved = false;
     room.swappedThisRound = false;
@@ -117,6 +125,13 @@ class RoomManager {
   }
 
   _refreshDerivedState(room) {
+    if (room.gameType === GAME_FIREWATER) {
+      room.forbiddenPoints = [];
+      room.inCheck = false;
+      room.legalMoves = {};
+      return;
+    }
+
     if (room.gameType === GAME_XIANGQI) {
       room.forbiddenPoints = [];
       if (room.status === 'playing') {
@@ -193,6 +208,8 @@ class RoomManager {
       base.board = room.board;
       base.legalMoves = room.legalMoves;
       base.campProgress = room.campProgress;
+    } else if (room.gameType === GAME_FIREWATER && room.fw) {
+      base.firewater = firewater.serializeFirewaterState(room.fw);
     }
 
     return base;
@@ -279,18 +296,25 @@ class RoomManager {
       ruleMode = 'standard';
     } else if (gameType === GAME_CHECKERS) {
       ruleMode = checkers.normalizeCheckersRule(payload.ruleMode);
+    } else if (gameType === GAME_FIREWATER) {
+      ruleMode = 'coop';
     } else {
       ruleMode = normalizeRuleMode(payload.ruleMode);
     }
     const defaultName =
-      gameType === GAME_XIANGQI || gameType === GAME_CHECKERS ? '红方棋手' : '棋手一号';
+      gameType === GAME_FIREWATER
+        ? '火娃'
+        : gameType === GAME_XIANGQI || gameType === GAME_CHECKERS
+          ? '红方棋手'
+          : '棋手一号';
+
     const nickname = sanitizeNickname(payload.nickname, defaultName);
 
     const player = {
       id: 'p1',
       token,
       nickname,
-      color: 1, // Gomoku Black, Xiangqi Red, Checkers Red
+      color: 1, // Gomoku Black, Xiangqi Red, Checkers Red, Firewater Fireboy
       score: 0,
       connected: true,
       ws,
@@ -301,7 +325,11 @@ class RoomManager {
         ? xiangqi.createInitialBoard()
         : gameType === GAME_CHECKERS
           ? checkers.createInitialBoard()
-          : createEmptyBoard();
+          : gameType === GAME_FIREWATER
+            ? null
+            : createEmptyBoard();
+
+    const initialLevel = gameType === GAME_FIREWATER ? firewater.clampLevelIndex(payload.levelIndex) : 0;
 
     const room = {
       id: roomId,
@@ -313,6 +341,7 @@ class RoomManager {
       swapResolved: false,
       swappedThisRound: false,
       board: initialBoard,
+      fw: gameType === GAME_FIREWATER ? firewater.createInitialFirewaterState(initialLevel) : null,
       moves: [],
       turn: 1,
       inCheck: false,
@@ -395,17 +424,21 @@ class RoomManager {
     const newPlayerId = host && host.id === 'p1' ? 'p2' : 'p1';
     const newColor = host ? oppositeColor(host.color) : 1;
     const defaultName =
-      room.gameType === GAME_XIANGQI
+      room.gameType === GAME_FIREWATER
         ? newColor === 2
-          ? '黑方棋手'
-          : '红方棋手'
-        : room.gameType === GAME_CHECKERS
+          ? '冰娃'
+          : '火娃'
+        : room.gameType === GAME_XIANGQI
           ? newColor === 2
-            ? '蓝方棋手'
+            ? '黑方棋手'
             : '红方棋手'
-          : newColor === WHITE
-            ? '棋手二号'
-            : '棋手一号';
+          : room.gameType === GAME_CHECKERS
+            ? newColor === 2
+              ? '蓝方棋手'
+              : '红方棋手'
+            : newColor === WHITE
+              ? '棋手二号'
+              : '棋手一号';
     const nickname = sanitizeNickname(payload.nickname, defaultName);
     const newToken = this._generateToken();
 
@@ -1089,6 +1122,224 @@ class RoomManager {
     });
   }
 
+  // ==================== FIREBOY & WATERGIRL CO-OP REAL-TIME SYNC ====================
+  fwSyncState(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player, opponent } = ctx;
+    if (room.gameType !== GAME_FIREWATER || !room.fw || room.status !== 'playing') return;
+    if (room.fw.levelStatus !== 'playing') return;
+
+    room.updatedAt = Date.now();
+
+    const x = Number(payload.x);
+    const y = Number(payload.y);
+    const vx = Number(payload.vx) || 0;
+    const vy = Number(payload.vy) || 0;
+    const facing = Number(payload.facing) >= 0 ? 1 : -1;
+    const onGround = Boolean(payload.onGround);
+    const atDoor = Boolean(payload.atDoor);
+
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+    // Persist any pushed crate positions safely
+    const meta = firewater.getLevelMeta(room.fw.levelIndex);
+    let crateUpdates = null;
+    if (payload.crates && typeof payload.crates === 'object') {
+      for (const [cid, pos] of Object.entries(payload.crates)) {
+        if (!meta.crateIds.has(cid) || !pos) continue;
+        const cx = Number(pos.x);
+        const cy = Number(pos.y);
+        if (Number.isFinite(cx) && Number.isFinite(cy)) {
+          room.fw.crates[cid] = { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 };
+          if (!crateUpdates) crateUpdates = {};
+          crateUpdates[cid] = room.fw.crates[cid];
+        }
+      }
+    }
+
+    // Forward lightweight peer state directly to partner
+    if (opponent && opponent.connected && opponent.ws) {
+      opponent.ws.sendJSON({
+        type: 'fw_peer',
+        color: player.color,
+        x: Math.round(x * 10) / 10,
+        y: Math.round(y * 10) / 10,
+        vx: Math.round(vx),
+        vy: Math.round(vy),
+        facing,
+        onGround,
+        atDoor,
+        crates: crateUpdates,
+      });
+    }
+
+    // Check dual-door level completion
+    room.fw.atDoor[player.color] = atDoor;
+    if (room.fw.atDoor[1] && room.fw.atDoor[2]) {
+      room.fw.levelStatus = 'cleared';
+      const elapsedMs = Math.max(1000, Date.now() - room.fw.startedAt);
+      const grade = firewater.computeClearGrade(room.fw.collectedGems, meta, elapsedMs);
+      if (!room.fw.completedLevels.includes(room.fw.levelIndex)) {
+        room.fw.completedLevels.push(room.fw.levelIndex);
+        room.fw.completedLevels.sort((a, b) => a - b);
+      }
+      room.fw.clearStats = {
+        elapsedMs,
+        grade,
+        collectedCount: room.fw.collectedGems.length,
+        totalGems: meta.totalGems,
+      };
+      for (const p of room.players) {
+        p.score = room.fw.completedLevels.length;
+      }
+
+      this._broadcastRoom(room, {
+        kind: 'fw_level_cleared',
+        levelIndex: room.fw.levelIndex,
+        levelName: meta.name,
+        clearStats: room.fw.clearStats,
+      });
+    }
+  }
+
+  fwCollectGem(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.gameType !== GAME_FIREWATER || !room.fw || room.fw.levelStatus !== 'playing') return;
+
+    const gemId = typeof payload.gemId === 'string' ? payload.gemId : '';
+    const meta = firewater.getLevelMeta(room.fw.levelIndex);
+    if (!meta.gemIds.has(gemId)) return;
+    if (room.fw.collectedGems.includes(gemId)) return;
+
+    room.fw.collectedGems.push(gemId);
+    room.updatedAt = Date.now();
+
+    const serialized = firewater.serializeFirewaterState(room.fw);
+    for (const p of room.players) {
+      if (p.connected && p.ws) {
+        p.ws.sendJSON({
+          type: 'fw_event',
+          kind: 'gem',
+          gemId,
+          firewater: serialized,
+        });
+      }
+    }
+  }
+
+  fwToggleLever(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.gameType !== GAME_FIREWATER || !room.fw || room.fw.levelStatus !== 'playing') return;
+
+    const leverId = typeof payload.leverId === 'string' ? payload.leverId : '';
+    const meta = firewater.getLevelMeta(room.fw.levelIndex);
+    if (!meta.leverIds.has(leverId)) return;
+
+    const now = Date.now();
+    const lastAt = room.fw.lastLeverToggleAt[leverId] || 0;
+    if (now - lastAt < 350) return;
+
+    room.fw.lastLeverToggleAt[leverId] = now;
+    room.fw.levers[leverId] = !room.fw.levers[leverId];
+    room.updatedAt = now;
+
+    const serialized = firewater.serializeFirewaterState(room.fw);
+    for (const p of room.players) {
+      if (p.connected && p.ws) {
+        p.ws.sendJSON({
+          type: 'fw_event',
+          kind: 'lever',
+          leverId,
+          active: room.fw.levers[leverId],
+          firewater: serialized,
+        });
+      }
+    }
+  }
+
+  fwReportDeath(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_FIREWATER || !room.fw || room.fw.levelStatus !== 'playing') return;
+
+    const reason = typeof payload.reason === 'string' ? payload.reason : 'hazard';
+    const prevDeaths = room.fw.deaths + 1;
+    const idx = room.fw.levelIndex;
+    const completed = room.fw.completedLevels;
+
+    room.fw = firewater.createInitialFirewaterState(idx, completed);
+    room.fw.deaths = prevDeaths;
+
+    this._broadcastRoom(room, {
+      kind: 'fw_restarted',
+      reason,
+      victimNickname: player.nickname,
+      victimColor: player.color,
+    });
+  }
+
+  fwRestartLevel(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_FIREWATER || !room.fw) return;
+
+    const idx = room.fw.levelIndex;
+    const completed = room.fw.completedLevels;
+    const prevDeaths = room.fw.deaths;
+    room.fw = firewater.createInitialFirewaterState(idx, completed);
+    room.fw.deaths = prevDeaths;
+
+    this._broadcastRoom(room, {
+      kind: 'fw_restarted',
+      reason: 'manual',
+      byNickname: player.nickname,
+    });
+  }
+
+  fwSelectLevel(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_FIREWATER || !room.fw) return;
+
+    const nextIdx = firewater.clampLevelIndex(payload.levelIndex);
+    const completed = room.fw.completedLevels;
+    room.fw = firewater.createInitialFirewaterState(nextIdx, completed);
+    room.round = nextIdx + 1;
+
+    this._broadcastRoom(room, {
+      kind: 'fw_level_changed',
+      levelIndex: nextIdx,
+      byNickname: player.nickname,
+    });
+  }
+
+  fwSwapRoles(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_FIREWATER || !room.fw) return;
+
+    for (const p of room.players) {
+      p.color = oppositeColor(p.color);
+    }
+    const idx = room.fw.levelIndex;
+    const completed = room.fw.completedLevels;
+    room.fw = firewater.createInitialFirewaterState(idx, completed);
+
+    this._broadcastRoom(room, {
+      kind: 'fw_roles_swapped',
+      byNickname: player.nickname,
+    });
+  }
+
   updateNickname(ws, payload = {}) {
     const ctx = this._getContext(ws);
     if (!ctx) {
@@ -1179,6 +1430,7 @@ module.exports = {
   GAME_GOMOKU,
   GAME_XIANGQI,
   GAME_CHECKERS,
+  GAME_FIREWATER,
   normalizeGameType,
   sanitizeNickname,
   normalizeRoomId,

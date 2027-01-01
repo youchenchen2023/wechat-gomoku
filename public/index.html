@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f5efe4" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <meta property="og:title" content="木韵棋社 · 五子棋 · 象棋 · 跳棋微信联机" />
-  <meta property="og:description" content="点开即玩，无需下载！支持正规赛事五子棋、中国象棋与中国跳棋实时好友联机。" />
+  <meta property="og:title" content="木韵棋社 · 五子棋 · 象棋 · 跳棋 · 森林冰火人" />
+  <meta property="og:description" content="点开即玩，无需下载！微信好友实时联机：正规五子棋、中国象棋、中国跳棋、双人森林冰火人。" />
   <meta property="og:type" content="website" />
-  <title>木韵棋社 · 五子棋 · 象棋 · 跳棋微信联机</title>
+  <title>木韵棋社 · 五子棋 · 象棋 · 跳棋 · 森林冰火人</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -24,7 +24,7 @@
         <header class="brand-header">
           <img src="/icon.svg" alt="木韵棋社" class="brand-logo" width="64" height="64" />
           <h1 class="brand-title">木韵棋社</h1>
-          <p class="brand-subtitle">五子棋 · 象棋 · 跳棋 · 微信好友实时联机</p>
+          <p class="brand-subtitle">五子棋 · 象棋 · 跳棋 · 森林冰火人 · 微信联机</p>
         </header>
 
         <!-- Direct invite banner when opened via ?room=XXXXXX -->
@@ -97,6 +97,19 @@
                   <span class="game-tab-sub">六角星连跳</span>
                 </span>
               </button>
+              <button
+                id="btn-game-firewater"
+                class="game-tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+              >
+                <span class="game-tab-icon firewater-icon">🔥</span>
+                <span class="game-tab-info">
+                  <span class="game-tab-title">森林冰火人</span>
+                  <span class="game-tab-sub">双人 5 关协作</span>
+                </span>
+              </button>
             </div>
           </div>
 
@@ -154,6 +167,21 @@
                 <span class="rule-option-title">超级远跳</span>
                 <span class="rule-option-sub">支持隔空对称长距连跳</span>
               </button>
+            </div>
+          </div>
+
+          <!-- Firewater level & coop info -->
+          <div id="firewater-rule-section" class="rule-section hidden">
+            <span class="field-label">选择起始关卡（共 5 关）</span>
+            <div id="lobby-fw-levels" class="fw-level-pills">
+              <button class="fw-level-pill active" type="button" data-level="0">1. 初入神殿</button>
+              <button class="fw-level-pill" type="button" data-level="1">2. 冰火双道</button>
+              <button class="fw-level-pill" type="button" data-level="2">3. 升降机关塔</button>
+              <button class="fw-level-pill" type="button" data-level="3">4. 推箱渡毒沼</button>
+              <button class="fw-level-pill" type="button" data-level="4">5. 神殿终章</button>
+            </div>
+            <div class="xiangqi-note fw-rule-note">
+              房主控火娃、好友控冰娃（随时可换角色）；火怕水、冰怕火、双怕绿毒沼，触碰机关合力抵达双门即通关！
             </div>
           </div>
 
@@ -259,10 +287,26 @@
 
       <!-- Board Stage -->
       <section class="board-stage">
+        <!-- Firewater Compact HUD (level switcher + gems) -->
+        <div id="fw-hud" class="fw-hud hidden">
+          <div class="fw-hud-left">
+            <span id="fw-level-title" class="fw-level-title">第 1 关 · 初入神殿</span>
+            <span id="fw-gems-counter" class="fw-gems-counter">🔥 0/2 · 💧 0/2</span>
+          </div>
+          <div id="fw-hud-levels" class="fw-hud-levels">
+            <button class="fw-mini-lvl active" type="button" data-level="0">1</button>
+            <button class="fw-mini-lvl" type="button" data-level="1">2</button>
+            <button class="fw-mini-lvl" type="button" data-level="2">3</button>
+            <button class="fw-mini-lvl" type="button" data-level="3">4</button>
+            <button class="fw-mini-lvl" type="button" data-level="4">5</button>
+          </div>
+        </div>
+
         <div id="board-frame" class="board-frame">
           <canvas id="board-canvas" aria-label="五子棋棋盘"></canvas>
           <canvas id="xiangqi-canvas" class="hidden" aria-label="中国象棋棋盘"></canvas>
           <canvas id="checkers-canvas" class="hidden" aria-label="中国跳棋棋盘"></canvas>
+          <canvas id="firewater-canvas" class="hidden" aria-label="森林冰火人神殿"></canvas>
 
           <!-- Dramatic transient Check Stamp for Chinese Chess -->
           <div id="check-callout" class="check-callout hidden" aria-hidden="true">将 军 ！</div>
@@ -279,11 +323,41 @@
               <button id="btn-waiting-copy" class="btn btn-primary btn-block" type="button">
                 复制微信邀请文案
               </button>
+              <button id="btn-fw-solo-try" class="btn btn-secondary btn-block fw-solo-btn hidden" type="button">
+                好友未到？先单人控双角色试玩
+              </button>
               <p class="waiting-hint">
                 也可以直接点微信右上角 <strong>···</strong> 转发本页给好友
               </p>
             </div>
           </div>
+        </div>
+
+        <!-- Firewater Level Clear Banner -->
+        <div id="fw-clear-bar" class="result-banner hidden">
+          <div class="result-info">
+            <div id="fw-clear-title" class="result-title">🎉 通关成功！评级 S</div>
+            <div id="fw-clear-sub" class="result-subtitle">第 1 关 · 全部宝石已收集</div>
+          </div>
+          <div class="context-actions">
+            <button id="btn-fw-replay" class="btn btn-secondary btn-sm" type="button">重玩</button>
+            <button id="btn-fw-next" class="btn btn-primary btn-sm" type="button">下一关</button>
+          </div>
+        </div>
+
+        <!-- Firewater Multi-Touch Arcade Pad (Mobile & Desktop) -->
+        <div id="fw-touch-pad" class="fw-touch-pad hidden">
+          <div class="fw-dpad">
+            <button id="btn-fw-left" class="fw-pad-btn" type="button" aria-label="向左移动">◀</button>
+            <button id="btn-fw-right" class="fw-pad-btn" type="button" aria-label="向右移动">▶</button>
+          </div>
+          <div class="fw-pad-center">
+            <button id="btn-fw-solo-switch" class="btn btn-secondary btn-sm hidden" type="button">
+              切换角色 (火娃)
+            </button>
+            <span class="fw-kbd-hint">键盘: A/D 或 ←/→ 移动 · W/↑/空格 跳跃</span>
+          </div>
+          <button id="btn-fw-jump" class="fw-pad-btn fw-jump-btn" type="button" aria-label="跳跃">跳 跃</button>
         </div>
 
         <!-- Renju 3-Move Swap Bar -->
@@ -390,6 +464,24 @@
           <span id="btn-confirm-mode-label">防误触:开</span>
         </button>
 
+        <button id="btn-fw-restart" class="action-btn hidden" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          </svg>
+          <span>重来本关</span>
+        </button>
+
+        <button id="btn-fw-swap" class="action-btn hidden" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="17 1 21 5 17 9"/>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+            <polyline points="7 23 3 19 7 15"/>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+          </svg>
+          <span id="btn-fw-swap-label">换角色</span>
+        </button>
+
         <button id="btn-invite" class="action-btn" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="18" cy="5" r="3"/>
@@ -456,6 +548,8 @@
   <script src="/board.js"></script>
   <script src="/xiangqi-board.js"></script>
   <script src="/checkers-board.js"></script>
+  <script src="/firewater-levels.js"></script>
+  <script src="/firewater-game.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

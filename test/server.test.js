@@ -483,3 +483,93 @@ test('Chinese Checkers multiplayer lifecycle: create, join, jump move, undo, rem
     await app.close();
   }
 });
+
+test('Fireboy & Watergirl co-op lifecycle: sync relay, gem, lever, death reset, dual-door clear, next level, role swap', async () => {
+  const app = createApp({ heartbeatMs: 0, cleanupIntervalMs: 0 });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+  let c1;
+  let c2;
+
+  try {
+    c1 = await createTestClient(wsUrl);
+    c2 = await createTestClient(wsUrl);
+
+    // Create Level 2 room (has lever, crate, gems)
+    c1.send({ type: 'create_room', nickname: '小火', gameType: 'firewater', levelIndex: 1 });
+    const j1 = await c1.next((m) => m.type === 'joined');
+    assert.equal(j1.state.gameType, 'firewater');
+    assert.equal(j1.state.firewater.levelIndex, 1);
+
+    const summaryRes = await fetch(`http://127.0.0.1:${port}/api/room/${j1.roomId}`);
+    const summary = await summaryRes.json();
+    assert.equal(summary.gameType, 'firewater');
+
+    c2.send({ type: 'join_room', roomId: j1.roomId, nickname: '小冰' });
+    await c2.next((m) => m.type === 'joined');
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
+
+    // 1. Peer position + crate relay
+    c1.send({
+      type: 'fw_state',
+      x: 150.5,
+      y: 506,
+      vx: 225,
+      vy: 0,
+      facing: 1,
+      onGround: true,
+      atDoor: false,
+      crates: { crate_1: { x: 465, y: 218 } },
+    });
+    const peerMsg = await c2.next((m) => m.type === 'fw_peer');
+    assert.equal(peerMsg.color, 1);
+    assert.equal(peerMsg.x, 150.5);
+    assert.equal(peerMsg.crates.crate_1.x, 465);
+
+    // 2. Gem collection sync
+    c1.send({ type: 'fw_gem', gemId: 'l2_f1' });
+    const g1 = await c1.next((m) => m.type === 'fw_event' && m.kind === 'gem');
+    const g2 = await c2.next((m) => m.type === 'fw_event' && m.kind === 'gem');
+    assert.equal(g1.firewater.fireGems, 1);
+    assert.equal(g2.firewater.fireGems, 1);
+
+    // 3. Lever toggle sync
+    c2.send({ type: 'fw_lever', leverId: 'lev_water_bridge' });
+    const l1 = await c1.next((m) => m.type === 'fw_event' && m.kind === 'lever');
+    await c2.next((m) => m.type === 'fw_event' && m.kind === 'lever');
+    assert.equal(l1.active, true);
+
+    // 4. Hazard death restarts level cleanly
+    c2.send({ type: 'fw_death', reason: 'lava' });
+    const d1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_restarted');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_restarted');
+    assert.equal(d1.state.firewater.fireGems, 0);
+    assert.equal(d1.state.firewater.deaths, 1);
+
+    // 5. Both reach exit doors -> level cleared!
+    c1.send({ type: 'fw_state', x: 786, y: 144, vx: 0, vy: 0, facing: 1, onGround: true, atDoor: true });
+    await c2.next((m) => m.type === 'fw_peer');
+    c2.send({ type: 'fw_state', x: 858, y: 144, vx: 0, vy: 0, facing: 1, onGround: true, atDoor: true });
+    const clr1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_cleared');
+    const clr2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_cleared');
+    assert.equal(clr1.state.firewater.levelStatus, 'cleared');
+    assert.ok(clr2.state.firewater.completedLevels.includes(1));
+
+    // 6. Switch level & swap Fireboy/Watergirl roles
+    c1.send({ type: 'fw_select_level', levelIndex: 2 });
+    const lvl3 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_changed');
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_level_changed');
+    assert.equal(lvl3.state.firewater.levelIndex, 2);
+
+    c2.send({ type: 'fw_swap_roles' });
+    const swapped1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'fw_roles_swapped');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'fw_roles_swapped');
+    assert.equal(swapped1.state.players.find((p) => p.isSelf).color, 2);
+  } finally {
+    if (c1) await c1.close();
+    if (c2) await c2.close();
+    await app.close();
+  }
+});

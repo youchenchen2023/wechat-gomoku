@@ -120,9 +120,12 @@
     btnGameGomoku: document.getElementById('btn-game-gomoku'),
     btnGameXiangqi: document.getElementById('btn-game-xiangqi'),
     btnGameCheckers: document.getElementById('btn-game-checkers'),
+    btnGameFirewater: document.getElementById('btn-game-firewater'),
     gomokuRuleSection: document.getElementById('gomoku-rule-section'),
     xiangqiRuleNote: document.getElementById('xiangqi-rule-note'),
     checkersRuleSection: document.getElementById('checkers-rule-section'),
+    firewaterRuleSection: document.getElementById('firewater-rule-section'),
+    lobbyFwLevels: document.getElementById('lobby-fw-levels'),
     btnRuleRenju: document.getElementById('btn-rule-renju'),
     btnRuleFree: document.getElementById('btn-rule-free'),
     btnCheckersClassic: document.getElementById('btn-checkers-classic'),
@@ -160,6 +163,22 @@
     boardCanvas: document.getElementById('board-canvas'),
     xiangqiCanvas: document.getElementById('xiangqi-canvas'),
     checkersCanvas: document.getElementById('checkers-canvas'),
+    firewaterCanvas: document.getElementById('firewater-canvas'),
+    fwHud: document.getElementById('fw-hud'),
+    fwLevelTitle: document.getElementById('fw-level-title'),
+    fwGemsCounter: document.getElementById('fw-gems-counter'),
+    fwHudLevels: document.getElementById('fw-hud-levels'),
+    btnFwSoloTry: document.getElementById('btn-fw-solo-try'),
+    fwClearBar: document.getElementById('fw-clear-bar'),
+    fwClearTitle: document.getElementById('fw-clear-title'),
+    fwClearSub: document.getElementById('fw-clear-sub'),
+    btnFwReplay: document.getElementById('btn-fw-replay'),
+    btnFwNext: document.getElementById('btn-fw-next'),
+    fwTouchPad: document.getElementById('fw-touch-pad'),
+    btnFwLeft: document.getElementById('btn-fw-left'),
+    btnFwRight: document.getElementById('btn-fw-right'),
+    btnFwJump: document.getElementById('btn-fw-jump'),
+    btnFwSoloSwitch: document.getElementById('btn-fw-solo-switch'),
     checkCallout: document.getElementById('check-callout'),
     waitingOverlay: document.getElementById('waiting-overlay'),
     waitingTitle: document.getElementById('waiting-title'),
@@ -206,6 +225,9 @@
     btnRematchLabel: document.getElementById('btn-rematch-label'),
     btnConfirmMode: document.getElementById('btn-confirm-mode'),
     btnConfirmModeLabel: document.getElementById('btn-confirm-mode-label'),
+    btnFwRestart: document.getElementById('btn-fw-restart'),
+    btnFwSwap: document.getElementById('btn-fw-swap'),
+    btnFwSwapLabel: document.getElementById('btn-fw-swap-label'),
     btnInvite: document.getElementById('btn-invite'),
 
     // Modals
@@ -245,6 +267,8 @@
     selectedGameType: 'gomoku',
     selectedRuleMode: 'renju',
     selectedCheckersRule: 'classic',
+    selectedFwLevel: 0,
+    fwSoloTry: false,
     confirmMode: loadConfirmMode(),
     showNumbers: false,
     showForbidden: true,
@@ -310,17 +334,43 @@
     },
   });
 
+  const firewaterGame = new global.FirewaterGame(el.firewaterCanvas, {
+    sound,
+    onSyncState: (payload) => {
+      sendWS({ type: 'fw_state', ...payload });
+    },
+    onCollectGem: (gemId) => {
+      if (state.fwSoloTry) {
+        renderFirewaterHudOnly();
+      } else {
+        sendWS({ type: 'fw_gem', gemId });
+      }
+    },
+    onToggleLever: (leverId) => {
+      sendWS({ type: 'fw_lever', leverId });
+    },
+    onDeath: (reason) => {
+      sendWS({ type: 'fw_death', reason });
+    },
+    onSoloCleared: (idx) => {
+      showToast(`试玩通关第 ${idx + 1} 关！快邀请微信好友一起双人闯关吧！`, 3400);
+      renderRoom();
+    },
+  });
+
   function clearAllBoardSelections() {
     state.previewCoord = null;
     gomokuBoard.setPreview(null);
     xiangqiBoard.clearSelection();
     checkersBoard.clearSelection();
+    firewaterGame.clearInputs();
   }
 
   function getRoomGameType(room = state.room) {
     if (!room) return 'gomoku';
     if (room.gameType === 'xiangqi') return 'xiangqi';
     if (room.gameType === 'checkers') return 'checkers';
+    if (room.gameType === 'firewater') return 'firewater';
     return 'gomoku';
   }
 
@@ -332,12 +382,18 @@
     return getRoomGameType(room) === 'checkers';
   }
 
+  function isFirewaterRoom(room = state.room) {
+    return getRoomGameType(room) === 'firewater';
+  }
+
   function resizeActiveBoard() {
     const gt = getRoomGameType();
     if (gt === 'xiangqi') {
       xiangqiBoard.resize();
     } else if (gt === 'checkers') {
       checkersBoard.resize();
+    } else if (gt === 'firewater') {
+      firewaterGame.resize();
     } else {
       gomokuBoard.resize();
     }
@@ -369,10 +425,17 @@
 
     if (roomId) {
       const gt = getRoomGameType();
-      const titleGame = gt === 'xiangqi' ? '中国象棋' : gt === 'checkers' ? '中国跳棋' : '五子棋';
-      document.title = `房号 ${roomId} · 木韵${titleGame}（点开直接对弈）`;
+      const titleGame =
+        gt === 'xiangqi'
+          ? '中国象棋'
+          : gt === 'checkers'
+            ? '中国跳棋'
+            : gt === 'firewater'
+              ? '森林冰火人'
+              : '五子棋';
+      document.title = `房号 ${roomId} · 木韵${titleGame}（点开直接玩）`;
     } else {
-      document.title = '木韵棋社 · 五子棋 · 象棋 · 跳棋微信联机';
+      document.title = '木韵棋社 · 五子棋 · 象棋 · 跳棋 · 森林冰火人';
     }
   }
 
@@ -384,6 +447,9 @@
     if (isCheckersRoom()) {
       const cRule = state.room && state.room.ruleMode === 'super' ? '超级远跳' : '经典标准跳';
       return `来玩一局中国跳棋（${cRule}）！点开链接直接进房：\n${link}\n房间号：${roomId}`;
+    }
+    if (isFirewaterRoom()) {
+      return `来一起双人闯关森林冰火人！你控冰娃我控火娃，点开直接进房：\n${link}\n房间号：${roomId}`;
     }
     const modeLabel =
       state.room && state.room.ruleMode === 'free' ? '休闲无禁手' : '正规赛事（有禁手）';
@@ -542,16 +608,30 @@
       case 'pong':
         return;
 
+      case 'fw_peer':
+        firewaterGame.applyPeerUpdate(msg);
+        return;
+
+      case 'fw_event':
+        if (state.room && msg.firewater) {
+          state.room.firewater = msg.firewater;
+          firewaterGame.applyServerEvent(msg);
+          renderFirewaterHudOnly();
+        }
+        return;
+
       case 'joined': {
         state.roomId = msg.roomId;
         state.playerId = msg.playerId;
         state.playerToken = msg.playerToken;
         state.room = msg.state;
+        state.fwSoloTry = false;
         clearAllBoardSelections();
 
         saveToken(msg.roomId, msg.playerToken);
         updateBrowserUrl(msg.roomId);
         showRoomView();
+        syncFirewaterFromRoom(true);
         renderRoom();
 
         if (msg.reconnected) {
@@ -594,13 +674,54 @@
     const self = room.players.find((p) => p.isSelf);
     const xiangqiMode = isXiangqiRoom(room);
     const checkersMode = isCheckersRoom(room);
+    const fwMode = isFirewaterRoom(room);
 
     switch (event.kind) {
       case 'player_joined':
+        if (fwMode) {
+          state.fwSoloTry = false;
+          syncFirewaterFromRoom(true);
+        }
         if (event.playerId !== state.playerId) {
           sound.playNotice();
-          showToast(`「${event.nickname}」已加入房间，对局开始！`);
+          showToast(
+            fwMode
+              ? `「${event.nickname}」加入神殿，双人闯关开始！`
+              : `「${event.nickname}」已加入房间，对局开始！`
+          );
         }
+        break;
+
+      case 'fw_restarted': {
+        syncFirewaterFromRoom(true);
+        if (event.reason === 'lava') {
+          showToast('冰娃碰到熔岩啦，本关重新开始！');
+        } else if (event.reason === 'water') {
+          showToast('火娃碰到冰水啦，本关重新开始！');
+        } else if (event.reason === 'poison') {
+          showToast('踩到剧毒绿沼啦，本关重新开始！');
+        } else {
+          showToast(`「${event.byNickname || '玩家'}」重开了本关`);
+        }
+        break;
+      }
+
+      case 'fw_level_changed':
+        syncFirewaterFromRoom(true);
+        sound.playNotice();
+        showToast(`已切换到第 ${event.levelIndex + 1} 关`);
+        break;
+
+      case 'fw_roles_swapped':
+        syncFirewaterFromRoom(true);
+        sound.playNotice();
+        showToast('双方已互换火娃 / 冰娃角色！');
+        break;
+
+      case 'fw_level_cleared':
+        syncFirewaterFromRoom(false);
+        sound.playWin(true);
+        showToast(`🎉 恭喜通关「${event.levelName}」！评级 ${event.clearStats?.grade || 'A'}`, 3500);
         break;
 
       case 'player_reconnected':
@@ -772,11 +893,55 @@
     requestAnimationFrame(() => resizeActiveBoard());
   }
 
+  function syncFirewaterFromRoom(resetChars = false) {
+    if (!state.room || !isFirewaterRoom()) {
+      firewaterGame.stop();
+      return;
+    }
+    const { self, opponent } = getPlayers();
+    const names = { 1: '火娃', 2: '冰娃' };
+    for (const p of state.room.players) {
+      names[p.color] = p.nickname;
+    }
+    const isSolo = state.room.status === 'waiting' && state.fwSoloTry;
+    firewaterGame.setSoloMode(isSolo);
+    firewaterGame.applyServerMeta({
+      selfColor: self ? self.color : 1,
+      names,
+      firewaterState: state.room.firewater,
+      resetChars,
+    });
+    if (state.room.status === 'playing' || isSolo) {
+      firewaterGame.start();
+    } else {
+      firewaterGame.stop();
+      firewaterGame.render();
+    }
+  }
+
+  function renderFirewaterHudOnly() {
+    if (!state.room || !state.room.firewater) return;
+    const fw = state.room.firewater;
+    const lvl = global.FirewaterLevels.LEVELS[fw.levelIndex] || global.FirewaterLevels.LEVELS[0];
+    const totalFire = lvl.gems.filter((g) => g.type === 'fire').length;
+    const totalWater = lvl.gems.filter((g) => g.type === 'water').length;
+    let fireCount = fw.fireGems;
+    let waterCount = fw.waterGems;
+    if (state.fwSoloTry) {
+      fireCount = lvl.gems.filter((g) => g.type === 'fire' && firewaterGame.collectedGems.has(g.id)).length;
+      waterCount = lvl.gems.filter((g) => g.type === 'water' && firewaterGame.collectedGems.has(g.id)).length;
+    }
+    el.fwLevelTitle.textContent = `第 ${fw.levelIndex + 1} 关 · ${lvl.name}`;
+    el.fwGemsCounter.textContent = `🔥 ${fireCount}/${totalFire} · 💧 ${waterCount}/${totalWater}`;
+  }
+
   function clearCurrentRoomToLobby() {
     state.roomId = null;
     state.playerId = null;
     state.playerToken = null;
     state.room = null;
+    state.fwSoloTry = false;
+    firewaterGame.stop();
     clearAllBoardSelections();
     closeGenericModal();
     closeInviteModal();
@@ -818,6 +983,9 @@
     } else if (gameType === 'checkers') {
       badgeEl.className = `stone-badge ${color === 1 ? 'marble-red' : 'marble-blue'}`;
       badgeEl.textContent = '';
+    } else if (gameType === 'firewater') {
+      badgeEl.className = `stone-badge ${color === 1 ? 'fw-fire' : 'fw-water'}`;
+      badgeEl.textContent = color === 1 ? '🔥' : '💧';
     } else {
       badgeEl.className = `stone-badge ${color === 1 ? 'black' : 'white'}`;
       badgeEl.textContent = '';
@@ -831,16 +999,25 @@
     const gameType = getRoomGameType(room);
     const xiangqiMode = gameType === 'xiangqi';
     const checkersMode = gameType === 'checkers';
+    const fwMode = gameType === 'firewater';
     const gomokuMode = gameType === 'gomoku';
     const isRenju = gomokuMode && room.ruleMode !== 'free';
     const { self, opponent } = getPlayers();
     const myTurn = isMyTurn();
 
     // Switch visible canvas & board frame mode
+    el.roomView.classList.toggle('firewater-room', fwMode);
     el.boardFrame.classList.toggle('xiangqi-frame', xiangqiMode);
+    el.boardFrame.classList.toggle('firewater-frame', fwMode);
     el.boardCanvas.classList.toggle('hidden', !gomokuMode);
     el.xiangqiCanvas.classList.toggle('hidden', !xiangqiMode);
     el.checkersCanvas.classList.toggle('hidden', !checkersMode);
+    el.firewaterCanvas.classList.toggle('hidden', !fwMode);
+
+    // Firewater-specific HUD & Touch pad
+    el.fwHud.classList.toggle('hidden', !fwMode);
+    el.fwTouchPad.classList.toggle('hidden', !fwMode);
+    el.btnFwSoloTry.classList.toggle('hidden', !fwMode);
 
     // Header
     el.headerRoomCode.textContent = formatRoomCode(room.roomId);
@@ -849,17 +1026,20 @@
       ? '等待好友加入象棋房'
       : checkersMode
         ? '等待好友加入跳棋房'
-        : '等待好友加入五子棋房';
+        : fwMode
+          ? '等待搭档加入森林神殿'
+          : '等待好友加入五子棋房';
 
     el.btnToggleForbidden.classList.toggle('hidden', !isRenju);
     el.btnToggleForbidden.classList.toggle('active', state.showForbidden);
-    el.btnToggleHints.classList.toggle('hidden', gomokuMode);
+    el.btnToggleHints.classList.toggle('hidden', gomokuMode || fwMode);
     el.btnToggleHints.classList.toggle('active', state.showMoveHints);
     el.btnToggleNumbers.classList.toggle('hidden', !gomokuMode);
     el.btnToggleNumbers.classList.toggle('active', state.showNumbers);
 
-    // Waiting overlay
-    el.waitingOverlay.classList.toggle('hidden', room.status !== 'waiting');
+    // Waiting overlay (can be dismissed in Firewater solo try mode)
+    const showWaiting = room.status === 'waiting' && !(fwMode && state.fwSoloTry);
+    el.waitingOverlay.classList.toggle('hidden', !showWaiting);
 
     const campProgress = room.campProgress || { 1: 0, 2: 0 };
 
@@ -873,13 +1053,15 @@
         const modeTag = room.ruleMode === 'super' ? '超级远跳' : '经典跳棋';
         const done = campProgress[self.color] || 0;
         el.selfRole.textContent = `${self.color === 1 ? '红方 · 先手' : '蓝方 · 后手'} · 归位 ${done}/10 · ${modeTag}`;
+      } else if (fwMode) {
+        el.selfRole.textContent = `${self.color === 1 ? '火娃（踏熔岩 · 怕冰水）' : '冰娃（渡冰水 · 怕熔岩）'}`;
       } else {
         const ruleShort = isRenju ? '赛事禁手' : '无禁手';
         el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
       }
       el.selfScore.textContent = String(self.score);
-      el.selfCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === self.color);
-      el.selfTurnBadge.classList.toggle('hidden', !(room.status === 'playing' && room.turn === self.color));
+      el.selfCard.classList.toggle('active-turn', !fwMode && room.status === 'playing' && room.turn === self.color);
+      el.selfTurnBadge.classList.toggle('hidden', fwMode || !(room.status === 'playing' && room.turn === self.color));
       el.selfCheckTag.classList.toggle(
         'hidden',
         !(xiangqiMode && room.status === 'playing' && room.inCheck && room.turn === self.color)
@@ -895,15 +1077,17 @@
       } else if (checkersMode) {
         const done = campProgress[opponent.color] || 0;
         el.opponentRole.textContent = `${opponent.color === 1 ? '红方 · 先手' : '蓝方 · 后手'} · 归位 ${done}/10`;
+      } else if (fwMode) {
+        el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 火娃' : '搭档 · 冰娃';
       } else {
         el.opponentRole.textContent = opponent.color === 1 ? '黑棋 · 先手' : '白棋 · 后手';
       }
       el.opponentScore.textContent = String(opponent.score);
       el.opponentOnlineTag.classList.toggle('hidden', opponent.connected);
-      el.opponentCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === opponent.color);
+      el.opponentCard.classList.toggle('active-turn', !fwMode && room.status === 'playing' && room.turn === opponent.color);
       el.opponentTurnBadge.classList.toggle(
         'hidden',
-        !(room.status === 'playing' && room.turn === opponent.color && opponent.connected)
+        fwMode || !(room.status === 'playing' && room.turn === opponent.color && opponent.connected)
       );
       el.opponentCheckTag.classList.toggle(
         'hidden',
@@ -911,7 +1095,7 @@
       );
     } else {
       const oppColor = self && self.color === 1 ? 2 : 1;
-      el.opponentName.textContent = '等待好友加入...';
+      el.opponentName.textContent = fwMode ? '等待搭档加入...' : '等待好友加入...';
       renderStoneBadge(el.opponentStone, gameType, oppColor);
       el.opponentRole.textContent = xiangqiMode
         ? oppColor === 2
@@ -921,9 +1105,13 @@
           ? oppColor === 2
             ? '蓝方 · 后手'
             : '红方 · 先手'
-          : oppColor === 2
-            ? '白棋 · 后手'
-            : '黑棋 · 先手';
+          : fwMode
+            ? oppColor === 2
+              ? '搭档 · 冰娃'
+              : '搭档 · 火娃'
+            : oppColor === 2
+              ? '白棋 · 后手'
+              : '黑棋 · 先手';
       el.opponentScore.textContent = '0';
       el.opponentOnlineTag.classList.add('hidden');
       el.opponentCheckTag.classList.add('hidden');
@@ -932,7 +1120,45 @@
     }
 
     // Active Board update
-    if (xiangqiMode) {
+    if (fwMode) {
+      const fw = room.firewater;
+      if (fw) {
+        renderFirewaterHudOnly();
+        const completedSet = new Set(fw.completedLevels || []);
+        el.fwHudLevels.querySelectorAll('.fw-mini-lvl').forEach((btn) => {
+          const idx = Number(btn.dataset.level);
+          btn.classList.toggle('active', idx === fw.levelIndex);
+          btn.classList.toggle('cleared', completedSet.has(idx));
+        });
+
+        const isCleared = fw.levelStatus === 'cleared' || (state.fwSoloTry && firewaterGame.levelStatus === 'cleared');
+        el.fwClearBar.classList.toggle('hidden', !isCleared);
+        if (isCleared) {
+          const stats = fw.clearStats;
+          const sec = stats ? Math.max(1, Math.round(stats.elapsedMs / 1000)) : 0;
+          el.fwClearTitle.textContent = stats
+            ? `🎉 第 ${fw.levelIndex + 1} 关通关！评级 ${stats.grade}`
+            : `🎉 第 ${fw.levelIndex + 1} 关试玩通关！`;
+          el.fwClearSub.textContent = stats
+            ? `用时 ${sec} 秒 · 宝石 ${stats.collectedCount}/${stats.totalGems}`
+            : '邀请微信好友一起双人默契闯关吧！';
+          const hasNext = fw.levelIndex + 1 < fw.totalLevels;
+          el.btnFwNext.classList.toggle('hidden', !hasNext);
+        }
+      }
+
+      const isSolo = room.status === 'waiting' && state.fwSoloTry;
+      el.btnFwSoloSwitch.classList.toggle('hidden', !isSolo);
+      if (isSolo) {
+        const cur = firewaterGame.getControlledColor();
+        el.btnFwSoloSwitch.textContent = cur === 1 ? '当前：火娃 · 点此切冰娃' : '当前：冰娃 · 点此切火娃';
+      }
+
+      el.confirmMoveBar.classList.add('hidden');
+      el.swapBar.classList.add('hidden');
+      el.resultBanner.classList.add('hidden');
+    } else if (xiangqiMode) {
+      el.fwClearBar.classList.add('hidden');
       xiangqiBoard.setShowHints(state.showMoveHints);
       xiangqiBoard.setState({
         board: room.board,
@@ -946,6 +1172,7 @@
       el.confirmMoveBar.classList.add('hidden');
       el.swapBar.classList.add('hidden');
     } else if (checkersMode) {
+      el.fwClearBar.classList.add('hidden');
       checkersBoard.setShowHints(state.showMoveHints);
       checkersBoard.setState({
         board: room.board,
@@ -957,6 +1184,7 @@
       el.confirmMoveBar.classList.add('hidden');
       el.swapBar.classList.add('hidden');
     } else {
+      el.fwClearBar.classList.add('hidden');
       const isTengenGuide = Boolean(isRenju && room.moves.length === 0 && myTurn);
       gomokuBoard.setShowForbidden(isRenju && state.showForbidden);
       gomokuBoard.setState({
@@ -1062,8 +1290,8 @@
       closeGenericModal();
     }
 
-    // Result banner
-    if (room.status === 'finished') {
+    // Result banner (board games only; Firewater uses fwClearBar)
+    if (!fwMode && room.status === 'finished') {
       const winnerPlayer = room.players.find((p) => p.color === room.winner);
       const reasonMap = {
         five: '五子连珠',
@@ -1120,7 +1348,18 @@
       !req
     );
 
-    if (room.status === 'finished') {
+    if (fwMode) {
+      el.btnUndo.classList.add('hidden');
+      el.btnDraw.classList.add('hidden');
+      el.btnResign.classList.add('hidden');
+      el.btnRematch.classList.add('hidden');
+      el.btnConfirmMode.classList.add('hidden');
+      el.btnFwRestart.classList.remove('hidden');
+      el.btnFwSwap.classList.remove('hidden');
+      el.btnFwSwapLabel.textContent = room.status === 'waiting' && state.fwSoloTry ? '切换火/冰' : '换角色';
+    } else if (room.status === 'finished') {
+      el.btnFwRestart.classList.add('hidden');
+      el.btnFwSwap.classList.add('hidden');
       el.btnUndo.classList.add('hidden');
       el.btnDraw.classList.add('hidden');
       el.btnResign.classList.add('hidden');
@@ -1134,6 +1373,8 @@
             : '再来一局';
       el.btnConfirmMode.classList.toggle('hidden', !gomokuMode);
     } else {
+      el.btnFwRestart.classList.add('hidden');
+      el.btnFwSwap.classList.add('hidden');
       el.btnUndo.classList.remove('hidden');
       el.btnResign.classList.remove('hidden');
       el.btnRematch.classList.add('hidden');
@@ -1297,7 +1538,13 @@
 
   function setGameType(type) {
     state.selectedGameType =
-      type === 'xiangqi' ? 'xiangqi' : type === 'checkers' ? 'checkers' : 'gomoku';
+      type === 'xiangqi'
+        ? 'xiangqi'
+        : type === 'checkers'
+          ? 'checkers'
+          : type === 'firewater'
+            ? 'firewater'
+            : 'gomoku';
     const gt = state.selectedGameType;
 
     el.btnGameGomoku.classList.toggle('active', gt === 'gomoku');
@@ -1306,17 +1553,22 @@
     el.btnGameXiangqi.setAttribute('aria-selected', String(gt === 'xiangqi'));
     el.btnGameCheckers.classList.toggle('active', gt === 'checkers');
     el.btnGameCheckers.setAttribute('aria-selected', String(gt === 'checkers'));
+    el.btnGameFirewater.classList.toggle('active', gt === 'firewater');
+    el.btnGameFirewater.setAttribute('aria-selected', String(gt === 'firewater'));
 
     el.gomokuRuleSection.classList.toggle('hidden', gt !== 'gomoku');
     el.xiangqiRuleNote.classList.toggle('hidden', gt !== 'xiangqi');
     el.checkersRuleSection.classList.toggle('hidden', gt !== 'checkers');
+    el.firewaterRuleSection.classList.toggle('hidden', gt !== 'firewater');
 
     el.btnCreateRoom.textContent =
       gt === 'xiangqi'
         ? '创建象棋房间 · 邀好友'
         : gt === 'checkers'
           ? '创建跳棋房间 · 邀好友'
-          : '创建五子棋房间 · 邀好友';
+          : gt === 'firewater'
+            ? '创建冰火人房间 · 邀搭档'
+            : '创建五子棋房间 · 邀好友';
   }
 
   function setRuleMode(mode) {
@@ -1340,10 +1592,20 @@
   el.btnGameGomoku.addEventListener('click', () => setGameType('gomoku'));
   el.btnGameXiangqi.addEventListener('click', () => setGameType('xiangqi'));
   el.btnGameCheckers.addEventListener('click', () => setGameType('checkers'));
+  el.btnGameFirewater.addEventListener('click', () => setGameType('firewater'));
   el.btnRuleRenju.addEventListener('click', () => setRuleMode('renju'));
   el.btnRuleFree.addEventListener('click', () => setRuleMode('free'));
   el.btnCheckersClassic.addEventListener('click', () => setCheckersRule('classic'));
   el.btnCheckersSuper.addEventListener('click', () => setCheckersRule('super'));
+
+  el.lobbyFwLevels.addEventListener('click', (e) => {
+    const btn = e.target.closest('.fw-level-pill');
+    if (!btn) return;
+    state.selectedFwLevel = Number(btn.dataset.level) || 0;
+    el.lobbyFwLevels.querySelectorAll('.fw-level-pill').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+  });
 
   el.btnCreateRoom.addEventListener('click', () => {
     const nickname = el.inputNickname.value.trim();
@@ -1357,6 +1619,7 @@
       nickname,
       gameType: state.selectedGameType,
       ruleMode,
+      levelIndex: state.selectedFwLevel,
     });
   });
 
@@ -1606,6 +1869,155 @@
     if (ok) closeInviteModal();
   });
 
+  // ==================== FIREWATER CONTROLS (TOUCH + KEYBOARD) ====================
+  function bindHoldButton(btn, action) {
+    const activePointers = new Set();
+    const press = (e) => {
+      e.preventDefault();
+      sound.unlock();
+      if (btn.setPointerCapture && e.pointerId !== undefined) {
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      activePointers.add(e.pointerId ?? 'mouse');
+      btn.classList.add('pressed');
+      firewaterGame.setInput(action, true);
+    };
+    const release = (e) => {
+      activePointers.delete(e.pointerId ?? 'mouse');
+      if (activePointers.size === 0) {
+        btn.classList.remove('pressed');
+        firewaterGame.setInput(action, false);
+      }
+    };
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('lostpointercapture', release);
+  }
+
+  bindHoldButton(el.btnFwLeft, 'left');
+  bindHoldButton(el.btnFwRight, 'right');
+  bindHoldButton(el.btnFwJump, 'jump');
+
+  global.addEventListener('keydown', (e) => {
+    if (!isFirewaterRoom() || !firewaterGame.active) return;
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+
+    const code = e.code;
+    if (code === 'ArrowLeft' || code === 'KeyA') {
+      e.preventDefault();
+      firewaterGame.setInput('left', true);
+    } else if (code === 'ArrowRight' || code === 'KeyD') {
+      e.preventDefault();
+      firewaterGame.setInput('right', true);
+    } else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') {
+      e.preventDefault();
+      firewaterGame.setInput('jump', true);
+    } else if (code === 'KeyR') {
+      e.preventDefault();
+      if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+        firewaterGame.loadLevel(firewaterGame.levelIndex, null, { resetChars: true });
+      } else {
+        sendWS({ type: 'fw_restart' });
+      }
+    } else if (code === 'Tab' || code === 'KeyQ') {
+      if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+        e.preventDefault();
+        firewaterGame.switchSoloRole();
+        renderRoom();
+      }
+    }
+  });
+
+  global.addEventListener('keyup', (e) => {
+    if (!isFirewaterRoom()) return;
+    const code = e.code;
+    if (code === 'ArrowLeft' || code === 'KeyA') {
+      firewaterGame.setInput('left', false);
+    } else if (code === 'ArrowRight' || code === 'KeyD') {
+      firewaterGame.setInput('right', false);
+    } else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') {
+      firewaterGame.setInput('jump', false);
+    }
+  });
+
+  global.addEventListener('blur', () => {
+    firewaterGame.clearInputs();
+  });
+
+  el.btnFwSoloTry.addEventListener('click', () => {
+    state.fwSoloTry = true;
+    syncFirewaterFromRoom(true);
+    renderRoom();
+    showToast('已进入单人试玩，可随时切换火娃/冰娃；好友点链接进入后自动开始双人闯关！', 3200);
+  });
+
+  el.btnFwSoloSwitch.addEventListener('click', () => {
+    firewaterGame.switchSoloRole();
+    renderRoom();
+  });
+
+  el.fwHudLevels.addEventListener('click', (e) => {
+    const btn = e.target.closest('.fw-mini-lvl');
+    if (!btn) return;
+    const idx = Number(btn.dataset.level) || 0;
+    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+      firewaterGame.loadLevel(idx, null, { resetChars: true });
+      if (state.room.firewater) {
+        state.room.firewater.levelIndex = idx;
+        state.room.firewater.levelName = global.FirewaterLevels.LEVELS[idx].name;
+      }
+      renderRoom();
+    } else {
+      sendWS({ type: 'fw_select_level', levelIndex: idx });
+    }
+  });
+
+  el.btnFwRestart.addEventListener('click', () => {
+    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+      firewaterGame.loadLevel(firewaterGame.levelIndex, null, { resetChars: true });
+      renderRoom();
+    } else {
+      sendWS({ type: 'fw_restart' });
+    }
+  });
+
+  el.btnFwReplay.addEventListener('click', () => {
+    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+      firewaterGame.loadLevel(firewaterGame.levelIndex, null, { resetChars: true });
+      renderRoom();
+    } else {
+      sendWS({ type: 'fw_restart' });
+    }
+  });
+
+  el.btnFwNext.addEventListener('click', () => {
+    const nextIdx = Math.min(global.FirewaterLevels.LEVELS.length - 1, firewaterGame.levelIndex + 1);
+    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+      firewaterGame.loadLevel(nextIdx, null, { resetChars: true });
+      if (state.room.firewater) {
+        state.room.firewater.levelIndex = nextIdx;
+        state.room.firewater.levelName = global.FirewaterLevels.LEVELS[nextIdx].name;
+      }
+      renderRoom();
+    } else {
+      sendWS({ type: 'fw_select_level', levelIndex: nextIdx });
+    }
+  });
+
+  el.btnFwSwap.addEventListener('click', () => {
+    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
+      firewaterGame.switchSoloRole();
+      renderRoom();
+    } else {
+      sendWS({ type: 'fw_swap_roles' });
+    }
+  });
+
   // ==================== BOOTSTRAP ====================
   async function loadInviteMetadata(roomId) {
     try {
@@ -1620,6 +2032,8 @@
             info.ruleMode === 'super'
               ? '好友邀请你下中国跳棋（超级远跳）'
               : '好友邀请你下中国跳棋（经典标准跳）';
+        } else if (info.gameType === 'firewater') {
+          el.inviteEntryBadge.textContent = '搭档邀请你玩森林冰火人';
         } else {
           el.inviteEntryBadge.textContent =
             info.ruleMode === 'free' ? '好友邀请你下五子棋（无禁手）' : '好友邀请你下五子棋（正规赛事）';
