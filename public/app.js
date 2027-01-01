@@ -116,6 +116,8 @@
     btnDismissInvite: document.getElementById('btn-dismiss-invite'),
     lobbyStandardActions: document.getElementById('lobby-standard-actions'),
     inputNickname: document.getElementById('input-nickname'),
+    btnRuleRenju: document.getElementById('btn-rule-renju'),
+    btnRuleFree: document.getElementById('btn-rule-free'),
     btnCreateRoom: document.getElementById('btn-create-room'),
     joinForm: document.getElementById('join-form'),
     inputRoomId: document.getElementById('input-room-id'),
@@ -127,6 +129,7 @@
     btnRoomPill: document.getElementById('btn-room-pill'),
     headerRoomCode: document.getElementById('header-room-code'),
     roomConnDot: document.getElementById('room-conn-dot'),
+    btnToggleForbidden: document.getElementById('btn-toggle-forbidden'),
     btnToggleNumbers: document.getElementById('btn-toggle-numbers'),
     btnToggleSound: document.getElementById('btn-toggle-sound'),
     iconSoundOn: document.getElementById('icon-sound-on'),
@@ -146,6 +149,12 @@
     waitingOverlay: document.getElementById('waiting-overlay'),
     waitingRoomCode: document.getElementById('waiting-room-code'),
     btnWaitingCopy: document.getElementById('btn-waiting-copy'),
+
+    swapBar: document.getElementById('swap-bar'),
+    swapBarText: document.getElementById('swap-bar-text'),
+    swapBarActions: document.getElementById('swap-bar-actions'),
+    btnSwapKeep: document.getElementById('btn-swap-keep'),
+    btnSwapTake: document.getElementById('btn-swap-take'),
 
     confirmMoveBar: document.getElementById('confirm-move-bar'),
     confirmMoveLabel: document.getElementById('confirm-move-label'),
@@ -214,8 +223,10 @@
     room: null,
 
     inviteRoomFromUrl: null,
+    selectedRuleMode: 'renju',
     confirmMode: loadConfirmMode(),
     showNumbers: false,
+    showForbidden: true,
     previewCoord: null,
 
     activeModalKind: null, // 'undo_incoming' | 'rematch_incoming' | 'resign' | 'rename'
@@ -274,7 +285,9 @@
 
   function buildInviteText(roomId) {
     const link = getInviteUrl(roomId);
-    return `来下一局五子棋！点开链接直接进房对弈：\n${link}\n房间号：${roomId}`;
+    const modeLabel =
+      state.room && state.room.ruleMode === 'free' ? '休闲无禁手' : '正规赛事（有禁手）';
+    return `来下一局${modeLabel}五子棋！点开链接直接进房对弈：\n${link}\n房间号：${roomId}`;
   }
 
   function getSavedNickname() {
@@ -517,6 +530,27 @@
         sound.playStone(event.byPlayerId === state.playerId);
         break;
 
+      case 'swap_prompt':
+        state.previewCoord = null;
+        board.setPreview(null);
+        sound.playStone(event.byPlayerId === state.playerId);
+        if (self && self.color === 2) {
+          showToast('已落第 3 手！轮到你决定是否三手交换黑白');
+        } else {
+          showToast('第 3 手已落，等待白方决定是否互换黑白');
+        }
+        break;
+
+      case 'swap_accepted':
+        sound.playNotice();
+        showToast(`「${event.byNickname}」选择三手交换，双方已互换黑白！`);
+        break;
+
+      case 'swap_declined':
+        sound.playNotice();
+        showToast(`「${event.byNickname}」保持白棋，对局继续`);
+        break;
+
       case 'game_over': {
         state.previewCoord = null;
         board.setPreview(null);
@@ -632,6 +666,7 @@
     return Boolean(
       state.room &&
       state.room.status === 'playing' &&
+      state.room.phase !== 'swap_decision' &&
       self &&
       state.room.turn === self.color &&
       !(state.room.pendingRequest && state.room.pendingRequest.type === 'undo')
@@ -646,8 +681,11 @@
     const myTurn = isMyTurn();
 
     // Header
+    const isRenju = room.ruleMode !== 'free';
     el.headerRoomCode.textContent = formatRoomCode(room.roomId);
     el.waitingRoomCode.textContent = formatRoomCode(room.roomId);
+    el.btnToggleForbidden.classList.toggle('hidden', !isRenju);
+    el.btnToggleForbidden.classList.toggle('active', state.showForbidden);
 
     // Waiting overlay
     if (room.status === 'waiting') {
@@ -660,7 +698,8 @@
     if (self) {
       el.selfName.textContent = self.nickname;
       el.selfStone.className = `stone-badge ${self.color === 1 ? 'black' : 'white'}`;
-      el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局`;
+      const ruleShort = isRenju ? '赛事禁手' : '无禁手';
+      el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
       el.selfScore.textContent = String(self.score);
       el.selfCard.classList.toggle('active-turn', room.status === 'playing' && room.turn === self.color);
       el.selfTurnBadge.classList.toggle('hidden', !(room.status === 'playing' && room.turn === self.color));
@@ -690,10 +729,14 @@
     }
 
     // Board state
+    const isTengenGuide = Boolean(isRenju && room.moves.length === 0 && myTurn);
+    board.setShowForbidden(isRenju && state.showForbidden);
     board.setState({
       moves: room.moves,
       lastMove: room.lastMove,
       winningLine: room.winningLine,
+      forbiddenPoints: isRenju ? room.forbiddenPoints : [],
+      tengenGuide: isTengenGuide,
       interactive: myTurn,
       selfColor: self ? self.color : 1,
     });
@@ -701,6 +744,21 @@
     if (!myTurn && state.previewCoord) {
       state.previewCoord = null;
       board.setPreview(null);
+    }
+
+    // Renju 3-move swap bar
+    if (room.status === 'playing' && room.phase === 'swap_decision') {
+      const amWhite = Boolean(self && self.color === 2);
+      el.swapBar.classList.remove('hidden');
+      if (amWhite) {
+        el.swapBarText.textContent = '三手可交换：观察前 3 手，是否与对方互换黑白？';
+        el.swapBarActions.classList.remove('hidden');
+      } else {
+        el.swapBarText.textContent = '三手可交换阶段：等待白方决定是否互换黑白...';
+        el.swapBarActions.classList.add('hidden');
+      }
+    } else {
+      el.swapBar.classList.add('hidden');
     }
 
     // Contextual confirm move bar
@@ -794,6 +852,7 @@
     // Bottom action bar buttons
     const canUndo = Boolean(
       room.status === 'playing' &&
+      room.phase !== 'swap_decision' &&
       self &&
       opponent &&
       opponent.connected &&
@@ -847,6 +906,10 @@
   function handleBoardTap(coord) {
     if (!state.room) return;
     if (state.room.status !== 'playing') return;
+    if (state.room.phase === 'swap_decision') {
+      showToast('请先完成三手可交换选择');
+      return;
+    }
     if (state.room.pendingRequest && state.room.pendingRequest.type === 'undo') {
       showToast('请先处理当前的悔棋请求');
       return;
@@ -860,6 +923,21 @@
 
     if (board.isOccupied(coord.row, coord.col)) {
       return;
+    }
+
+    // Tournament mode helpful guidance & forbidden-point block
+    if (state.room.ruleMode !== 'free') {
+      if (state.room.moves.length === 0 && (coord.row !== 7 || coord.col !== 7)) {
+        showToast('正规赛事规则：黑棋第 1 手必须落在天元 H8');
+        return;
+      }
+      if (self.color === 1) {
+        const forbidden = board.getForbiddenAt(coord.row, coord.col);
+        if (forbidden) {
+          showToast(`此处为黑棋「${forbidden.label}」，正规赛事禁止落子`);
+          return;
+        }
+      }
     }
 
     if (!state.confirmMode) {
@@ -951,10 +1029,22 @@
     el.inputRoomId.value = el.inputRoomId.value.replace(/\D/g, '').slice(0, 6);
   });
 
+  function setRuleMode(mode) {
+    state.selectedRuleMode = mode === 'free' ? 'free' : 'renju';
+    const isRenju = state.selectedRuleMode === 'renju';
+    el.btnRuleRenju.classList.toggle('active', isRenju);
+    el.btnRuleRenju.setAttribute('aria-checked', String(isRenju));
+    el.btnRuleFree.classList.toggle('active', !isRenju);
+    el.btnRuleFree.setAttribute('aria-checked', String(!isRenju));
+  }
+
+  el.btnRuleRenju.addEventListener('click', () => setRuleMode('renju'));
+  el.btnRuleFree.addEventListener('click', () => setRuleMode('free'));
+
   el.btnCreateRoom.addEventListener('click', () => {
     const nickname = el.inputNickname.value.trim();
     saveNickname(nickname);
-    sendWS({ type: 'create_room', nickname });
+    sendWS({ type: 'create_room', nickname, ruleMode: state.selectedRuleMode });
   });
 
   el.joinForm.addEventListener('submit', (e) => {
@@ -1021,10 +1111,25 @@
     showToast(ok ? '已复制邀请文案，快去微信粘贴发给好友！' : '复制失败，请点击右上角转发或手动复制房号');
   });
 
+  el.btnToggleForbidden.addEventListener('click', () => {
+    state.showForbidden = !state.showForbidden;
+    board.setShowForbidden(state.showForbidden);
+    renderRoom();
+    showToast(state.showForbidden ? '已开启黑棋禁手红叉提示' : '已隐藏禁手红叉（仍严格执行禁手拦截）');
+  });
+
   el.btnToggleNumbers.addEventListener('click', () => {
     state.showNumbers = !state.showNumbers;
     board.setShowNumbers(state.showNumbers);
     renderRoom();
+  });
+
+  el.btnSwapKeep.addEventListener('click', () => {
+    sendWS({ type: 'respond_swap', swap: false });
+  });
+
+  el.btnSwapTake.addEventListener('click', () => {
+    sendWS({ type: 'respond_swap', swap: true });
   });
 
   el.btnToggleSound.addEventListener('click', () => {

@@ -162,6 +162,9 @@ function createApp(options = {}) {
           case 'move':
             roomManager.placeMove(ws, msg);
             break;
+          case 'respond_swap':
+            roomManager.respondSwap(ws, msg);
+            break;
           case 'request_undo':
             roomManager.requestUndo(ws);
             break;

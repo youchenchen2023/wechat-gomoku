@@ -31,6 +31,10 @@
       this.boardMap = new Map();
       this.lastMove = null;
       this.winningLine = null;
+      this.forbiddenPoints = [];
+      this.forbiddenMap = new Map();
+      this.showForbidden = true;
+      this.tengenGuide = false;
       this.preview = null; // { row, col, color }
       this.hover = null;   // { row, col, color }
       this.showNumbers = false;
@@ -274,13 +278,32 @@
       return this.boardMap.has(`${row},${col}`);
     }
 
-    setState({ moves, lastMove, winningLine, interactive, selfColor }) {
+    getForbiddenAt(row, col) {
+      return this.forbiddenMap.get(`${row},${col}`) || null;
+    }
+
+    setState({
+      moves,
+      lastMove,
+      winningLine,
+      forbiddenPoints,
+      tengenGuide,
+      interactive,
+      selfColor,
+    }) {
       const prevCount = this.moves.length;
       this.moves = Array.isArray(moves) ? moves : [];
       this.boardMap.clear();
       for (const m of this.moves) {
         this.boardMap.set(`${m.row},${m.col}`, m);
       }
+
+      this.forbiddenPoints = Array.isArray(forbiddenPoints) ? forbiddenPoints : [];
+      this.forbiddenMap.clear();
+      for (const fp of this.forbiddenPoints) {
+        this.forbiddenMap.set(`${fp.row},${fp.col}`, fp);
+      }
+      this.tengenGuide = Boolean(tengenGuide);
 
       const newLast = lastMove || (this.moves.length > 0 ? this.moves[this.moves.length - 1] : null);
       if (newLast && this.moves.length > prevCount) {
@@ -300,7 +323,11 @@
         this.hover = null;
       }
 
-      if (this.preview && this.isOccupied(this.preview.row, this.preview.col)) {
+      if (
+        this.preview &&
+        (this.isOccupied(this.preview.row, this.preview.col) ||
+          this.getForbiddenAt(this.preview.row, this.preview.col))
+      ) {
         this.preview = null;
       }
 
@@ -314,6 +341,11 @@
 
     setShowNumbers(enabled) {
       this.showNumbers = Boolean(enabled);
+      this.render();
+    }
+
+    setShowForbidden(enabled) {
+      this.showForbidden = Boolean(enabled);
       this.render();
     }
 
@@ -438,6 +470,57 @@
         ctx.restore();
       }
 
+      // Tengen (H8) first-move guide ring for Renju tournament rules
+      if (this.tengenGuide && this.interactive && !this.isOccupied(7, 7)) {
+        const pt = this._coordToPoint(7, 7);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, radius * 1.05, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(36, 120, 88, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = '#247858';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        const tipSize = Math.max(9.5, Math.min(12.5, this.cellSize * 0.38));
+        ctx.font = `700 ${tipSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.fillStyle = '#1b6045';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText('首手天元', pt.x, pt.y + radius * 1.25);
+        ctx.restore();
+      }
+
+      // Renju forbidden move red X hints (for Black)
+      if (this.showForbidden && this.forbiddenPoints.length > 0) {
+        const markR = Math.max(5.5, radius * 0.56);
+        for (const fp of this.forbiddenPoints) {
+          if (this.isOccupied(fp.row, fp.col)) continue;
+          const pt = this._coordToPoint(fp.row, fp.col);
+          ctx.save();
+          // Soft translucent red disc
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, markR * 1.25, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(207, 70, 53, 0.18)';
+          ctx.fill();
+
+          // Crisp red X cross
+          ctx.strokeStyle = '#d13b2a';
+          ctx.lineWidth = Math.max(2, this.cellSize * 0.085);
+          ctx.lineCap = 'round';
+          const arm = markR * 0.72;
+          ctx.beginPath();
+          ctx.moveTo(pt.x - arm, pt.y - arm);
+          ctx.lineTo(pt.x + arm, pt.y + arm);
+          ctx.moveTo(pt.x + arm, pt.y - arm);
+          ctx.lineTo(pt.x - arm, pt.y + arm);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
       // Touch preview stone (Anti-misclick mode)
       if (this.preview && this.interactive) {
         const pt = this._coordToPoint(this.preview.row, this.preview.col);
@@ -451,9 +534,36 @@
         ctx.stroke();
         ctx.restore();
       } else if (this.hover && this.interactive) {
-        // Desktop mouse hover ghost stone
+        const hoverForbidden = this.getForbiddenAt(this.hover.row, this.hover.col);
         const pt = this._coordToPoint(this.hover.row, this.hover.col);
-        this._drawStone(ctx, pt.x, pt.y, radius, this.hover.color, 0.36);
+        if (hoverForbidden) {
+          // Draw forbidden tooltip badge on desktop hover
+          ctx.save();
+          const label = hoverForbidden.label || '禁手';
+          const tipFont = Math.max(10.5, Math.min(13, this.cellSize * 0.4));
+          ctx.font = `700 ${tipFont}px -apple-system, BlinkMacSystemFont, sans-serif`;
+          const textW = ctx.measureText(label).width;
+          const boxW = textW + 14;
+          const boxH = tipFont + 10;
+          const bx = Math.max(4, Math.min(this.size - boxW - 4, pt.x - boxW / 2));
+          const by = pt.y - radius - boxH - 6 > 4 ? pt.y - radius - boxH - 6 : pt.y + radius + 6;
+          ctx.fillStyle = 'rgba(184, 42, 28, 0.92)';
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') {
+            ctx.roundRect(bx, by, boxW, boxH, 6);
+          } else {
+            ctx.rect(bx, by, boxW, boxH);
+          }
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 0.5);
+          ctx.restore();
+        } else if (!this.tengenGuide || (this.hover.row === 7 && this.hover.col === 7)) {
+          // Desktop mouse hover ghost stone
+          this._drawStone(ctx, pt.x, pt.y, radius, this.hover.color, 0.36);
+        }
       }
 
       ctx.restore();

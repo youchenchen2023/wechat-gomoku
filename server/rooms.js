@@ -6,9 +6,14 @@ const {
   EMPTY,
   BLACK,
   WHITE,
+  RULE_RENJU,
+  TENGEN,
+  normalizeRuleMode,
   createEmptyBoard,
   isValidCoord,
   checkWin,
+  analyzeBlackForbidden,
+  getAllForbiddenPoints,
   isBoardFull,
   getUndoSteps,
   rebuildBoard,
@@ -65,7 +70,6 @@ class RoomManager {
         return id;
       }
     }
-    // Fallback if somehow saturated
     return String(Date.now()).slice(-6);
   }
 
@@ -75,6 +79,33 @@ class RoomManager {
 
   _sendError(ws, code, message) {
     ws.sendJSON({ type: 'error', code, message });
+  }
+
+  _resetBoardForRound(room) {
+    room.board = createEmptyBoard();
+    room.moves = [];
+    room.turn = BLACK;
+    room.phase = 'normal';
+    room.swapResolved = false;
+    room.swappedThisRound = false;
+    room.winner = null;
+    room.winReason = null;
+    room.winningLine = null;
+    room.pendingRequest = null;
+    room.forbiddenPoints = [];
+  }
+
+  _refreshForbiddenPoints(room) {
+    if (
+      room.ruleMode === RULE_RENJU &&
+      room.status === 'playing' &&
+      room.phase === 'normal' &&
+      room.turn === BLACK
+    ) {
+      room.forbiddenPoints = getAllForbiddenPoints(room.board);
+    } else {
+      room.forbiddenPoints = [];
+    }
   }
 
   _serializeRoom(room, viewerPlayerId) {
@@ -91,12 +122,16 @@ class RoomManager {
 
     return {
       roomId: room.id,
+      ruleMode: room.ruleMode,
       round: room.round,
       status: room.status,
+      phase: room.phase,
+      swappedThisRound: room.swappedThisRound,
       boardSize: BOARD_SIZE,
       turn: room.turn,
       moves: room.moves,
       lastMove,
+      forbiddenPoints: room.forbiddenPoints,
       winner: room.winner,
       winReason: room.winReason,
       winningLine: room.winningLine,
@@ -107,6 +142,7 @@ class RoomManager {
 
   _broadcastRoom(room, event = null) {
     room.updatedAt = Date.now();
+    this._refreshForbiddenPoints(room);
     for (const player of room.players) {
       if (player.connected && player.ws) {
         const payload = {
@@ -166,6 +202,7 @@ class RoomManager {
     return {
       exists: true,
       roomId: room.id,
+      ruleMode: room.ruleMode,
       status: room.status,
       playerCount: room.players.length,
       full: room.players.length >= 2 && room.players.every((p) => p.connected),
@@ -178,6 +215,7 @@ class RoomManager {
     const roomId = this._generateRoomId();
     const token = this._generateToken();
     const nickname = sanitizeNickname(payload.nickname, '棋手一号');
+    const ruleMode = normalizeRuleMode(payload.ruleMode);
 
     const player = {
       id: 'p1',
@@ -191,11 +229,16 @@ class RoomManager {
 
     const room = {
       id: roomId,
+      ruleMode,
       round: 1,
       status: 'waiting',
+      phase: 'normal',
+      swapResolved: false,
+      swappedThisRound: false,
       board: createEmptyBoard(),
       moves: [],
       turn: BLACK,
+      forbiddenPoints: [],
       winner: null,
       winReason: null,
       winningLine: null,
@@ -234,9 +277,6 @@ class RoomManager {
     const token = typeof payload.playerToken === 'string' ? payload.playerToken : '';
     const existingByToken = token ? room.players.find((p) => p.token === token) : null;
 
-    // If token matches an offline seat (or the same socket), reconnect cleanly.
-    // If that seat is currently online on another tab (e.g. local multi-tab test),
-    // treat this connection as a new player trying to take the remaining seat.
     if (existingByToken && (!existingByToken.connected || existingByToken.ws === ws)) {
       this._detachSocketQuietly(ws);
       existingByToken.ws = ws;
@@ -245,6 +285,7 @@ class RoomManager {
         existingByToken.nickname = sanitizeNickname(payload.nickname, existingByToken.nickname);
       }
       this.socketMap.set(ws, { roomId: room.id, playerId: existingByToken.id });
+      this._refreshForbiddenPoints(room);
 
       ws.sendJSON({
         type: 'joined',
@@ -290,16 +331,11 @@ class RoomManager {
     room.players.push(newPlayer);
     if (room.players.length === 2 && room.status === 'waiting') {
       room.status = 'playing';
-      room.board = createEmptyBoard();
-      room.moves = [];
-      room.turn = BLACK;
-      room.winner = null;
-      room.winReason = null;
-      room.winningLine = null;
-      room.pendingRequest = null;
+      this._resetBoardForRound(room);
     }
 
     this.socketMap.set(ws, { roomId: room.id, playerId: newPlayer.id });
+    this._refreshForbiddenPoints(room);
 
     ws.sendJSON({
       type: 'joined',
@@ -341,6 +377,7 @@ class RoomManager {
     player.ws = ws;
     player.connected = true;
     this.socketMap.set(ws, { roomId: room.id, playerId: player.id });
+    this._refreshForbiddenPoints(room);
 
     ws.sendJSON({
       type: 'joined',
@@ -371,6 +408,11 @@ class RoomManager {
       return;
     }
 
+    if (room.phase === 'swap_decision') {
+      this._sendError(ws, 'SWAP_PENDING', '三手可交换阶段：请等待白方决定是否互换黑白');
+      return;
+    }
+
     if (room.pendingRequest && room.pendingRequest.type === 'undo') {
       this._sendError(ws, 'UNDO_PENDING', '请先处理当前的悔棋请求');
       return;
@@ -393,6 +435,26 @@ class RoomManager {
       return;
     }
 
+    // Official Renju tournament rules enforcement
+    if (room.ruleMode === RULE_RENJU) {
+      if (room.moves.length === 0 && (row !== TENGEN.row || col !== TENGEN.col)) {
+        this._sendError(ws, 'MUST_PLAY_TENGEN', '正规赛事规则：黑棋第 1 手必须落在天元 H8');
+        return;
+      }
+
+      if (player.color === BLACK) {
+        const forbidden = analyzeBlackForbidden(room.board, row, col);
+        if (forbidden) {
+          this._sendError(
+            ws,
+            'FORBIDDEN_MOVE',
+            `该点为黑棋「${forbidden.label}」，正规赛事禁止落子`
+          );
+          return;
+        }
+      }
+    }
+
     room.board[row][col] = player.color;
     const move = {
       row,
@@ -402,7 +464,7 @@ class RoomManager {
     };
     room.moves.push(move);
 
-    const winningLine = checkWin(room.board, row, col, player.color);
+    const winningLine = checkWin(room.board, row, col, player.color, room.ruleMode);
     if (winningLine) {
       room.status = 'finished';
       room.winner = player.color;
@@ -436,11 +498,66 @@ class RoomManager {
     }
 
     room.turn = oppositeColor(player.color);
+
+    // Official Renju 3-move swap decision for White after Black's 3rd move
+    if (room.ruleMode === RULE_RENJU && room.moves.length === 3 && !room.swapResolved) {
+      room.phase = 'swap_decision';
+      this._broadcastRoom(room, {
+        kind: 'swap_prompt',
+        move,
+        byPlayerId: player.id,
+      });
+      return;
+    }
+
     this._broadcastRoom(room, {
       kind: 'move',
       move,
       byPlayerId: player.id,
     });
+  }
+
+  respondSwap(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) {
+      this._sendError(ws, 'NOT_IN_ROOM', '你当前不在任何房间中');
+      return;
+    }
+
+    const { room, player } = ctx;
+    if (room.status !== 'playing' || room.phase !== 'swap_decision') {
+      this._sendError(ws, 'NO_SWAP_PENDING', '当前不在三手交换阶段');
+      return;
+    }
+
+    if (player.color !== WHITE) {
+      this._sendError(ws, 'ONLY_WHITE_SWAPS', '三手可交换由白方决定');
+      return;
+    }
+
+    const shouldSwap = Boolean(payload.swap);
+    room.swapResolved = true;
+    room.phase = 'normal';
+
+    if (shouldSwap) {
+      for (const p of room.players) {
+        p.color = oppositeColor(p.color);
+      }
+      room.swappedThisRound = true;
+      room.turn = WHITE; // New White (original Black) now plays move 4
+      this._broadcastRoom(room, {
+        kind: 'swap_accepted',
+        byPlayerId: player.id,
+        byNickname: player.nickname,
+      });
+    } else {
+      room.turn = WHITE;
+      this._broadcastRoom(room, {
+        kind: 'swap_declined',
+        byPlayerId: player.id,
+        byNickname: player.nickname,
+      });
+    }
   }
 
   requestUndo(ws) {
@@ -453,6 +570,10 @@ class RoomManager {
     const { room, player, opponent } = ctx;
     if (room.status !== 'playing') {
       this._sendError(ws, 'GAME_NOT_PLAYING', '只有在对局进行中才能悔棋');
+      return;
+    }
+    if (room.phase === 'swap_decision') {
+      this._sendError(ws, 'SWAP_PENDING', '请先完成三手交换选择');
       return;
     }
     if (!opponent || !opponent.connected) {
@@ -509,7 +630,21 @@ class RoomManager {
       const stepsToPop = Math.min(req.steps, room.moves.length);
       room.moves.splice(room.moves.length - stepsToPop, stepsToPop);
       room.board = rebuildBoard(room.moves);
-      room.turn = requester.color;
+
+      // If undoing back before the 3-move swap point in Renju mode, revert any swap cleanly
+      if (room.ruleMode === RULE_RENJU && room.moves.length < 3) {
+        if (room.swappedThisRound) {
+          for (const p of room.players) {
+            p.color = oppositeColor(p.color);
+          }
+          room.swappedThisRound = false;
+        }
+        room.swapResolved = false;
+        room.phase = 'normal';
+      }
+
+      // Next turn follows move parity (even moves => BLACK, odd moves => WHITE)
+      room.turn = room.moves.length % 2 === 0 ? BLACK : WHITE;
 
       this._broadcastRoom(room, {
         kind: 'undo_accepted',
@@ -555,6 +690,7 @@ class RoomManager {
     }
 
     room.status = 'finished';
+    room.phase = 'normal';
     room.winner = opponent.color;
     room.winReason = 'resign';
     room.winningLine = null;
@@ -586,7 +722,6 @@ class RoomManager {
       return;
     }
 
-    // If opponent already requested rematch, start immediately!
     if (
       room.pendingRequest &&
       room.pendingRequest.type === 'rematch' &&
@@ -639,19 +774,12 @@ class RoomManager {
   }
 
   _startRematch(room) {
-    // Swap black/white so both friends take turns going first
     for (const p of room.players) {
       p.color = oppositeColor(p.color);
     }
     room.round += 1;
     room.status = 'playing';
-    room.board = createEmptyBoard();
-    room.moves = [];
-    room.turn = BLACK;
-    room.winner = null;
-    room.winReason = null;
-    room.winningLine = null;
-    room.pendingRequest = null;
+    this._resetBoardForRound(room);
 
     this._broadcastRoom(room, {
       kind: 'rematch_started',
@@ -698,19 +826,12 @@ class RoomManager {
       return;
     }
 
-    // Reset room back to waiting state for the remaining player
     const remaining = room.players[0];
     remaining.color = BLACK;
     remaining.score = 0;
     room.round = 1;
     room.status = 'waiting';
-    room.board = createEmptyBoard();
-    room.moves = [];
-    room.turn = BLACK;
-    room.winner = null;
-    room.winReason = null;
-    room.winningLine = null;
-    room.pendingRequest = null;
+    this._resetBoardForRound(room);
 
     this._broadcastRoom(room, {
       kind: 'opponent_left',
@@ -726,7 +847,6 @@ class RoomManager {
     const { room, player } = ctx;
     this.socketMap.delete(ws);
 
-    // Only mark disconnected if this socket is still the active socket for the player
     if (player.ws !== ws) {
       return;
     }

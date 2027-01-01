@@ -54,6 +54,32 @@
         </section>
 
         <section id="lobby-standard-actions" class="lobby-actions">
+          <div class="rule-section">
+            <span class="field-label">对局规则</span>
+            <div class="rule-segmented" role="radiogroup" aria-label="对局规则">
+              <button
+                id="btn-rule-renju"
+                class="rule-option active"
+                type="button"
+                data-rule="renju"
+                aria-checked="true"
+              >
+                <span class="rule-option-title">正规赛事 · 有禁手</span>
+                <span class="rule-option-sub">天元开局 · 三手交换 · 禁手提示</span>
+              </button>
+              <button
+                id="btn-rule-free"
+                class="rule-option"
+                type="button"
+                data-rule="free"
+                aria-checked="false"
+              >
+                <span class="rule-option-title">休闲模式 · 无禁手</span>
+                <span class="rule-option-sub">自由落子 · 五连即胜</span>
+              </button>
+            </div>
+          </div>
+
           <button id="btn-create-room" class="btn btn-primary btn-lg btn-block" type="button">
             创建房间 · 邀好友下棋
           </button>
@@ -108,6 +134,9 @@
         </div>
 
         <div class="topbar-right">
+          <button id="btn-toggle-forbidden" class="chip-btn active" type="button" title="显示或隐藏黑棋禁手红叉提示">
+            禁手
+          </button>
           <button id="btn-toggle-numbers" class="chip-btn" type="button" title="显示或隐藏棋步序号">
             手数
           </button>
@@ -168,6 +197,15 @@
                 也可以直接点微信右上角 <strong>···</strong> 转发本页给好友
               </p>
             </div>
+          </div>
+        </div>
+
+        <!-- Renju 3-Move Swap Bar (non-blocking so both players see the 3 opening stones) -->
+        <div id="swap-bar" class="context-bar swap-bar hidden">
+          <span id="swap-bar-text" class="context-text">三手可交换：是否改执黑棋？</span>
+          <div id="swap-bar-actions" class="context-actions">
+            <button id="btn-swap-keep" class="btn btn-secondary btn-sm" type="button">继续执白</button>
+            <button id="btn-swap-take" class="btn btn-primary btn-sm" type="button">换执黑棋</button>
           </div>
         </div>
 

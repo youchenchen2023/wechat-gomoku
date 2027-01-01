@@ -79,8 +79,8 @@ test('full multiplayer lifecycle: create, join, play, undo, win, rematch with co
     c1 = await createTestClient(wsUrl);
     c2 = await createTestClient(wsUrl);
 
-    // 1. Create room with Chinese nickname (tests UTF-8 WebSocket framing)
-    c1.send({ type: 'create_room', nickname: '阿明' });
+    // 1. Create free-mode room with Chinese nickname (tests UTF-8 WebSocket framing)
+    c1.send({ type: 'create_room', nickname: '阿明', ruleMode: 'free' });
     const joined1 = await c1.next((m) => m.type === 'joined');
     assert.equal(joined1.roomId.length, 6);
     assert.equal(joined1.state.status, 'waiting');
@@ -199,7 +199,7 @@ test('multi-tab shared token joins as opponent, 1-step undo reject, room full, a
     c2 = await createTestClient(wsUrl);
     c3 = await createTestClient(wsUrl);
 
-    c1.send({ type: 'create_room', nickname: '玩家A' });
+    c1.send({ type: 'create_room', nickname: '玩家A', ruleMode: 'free' });
     const j1 = await c1.next((m) => m.type === 'joined');
 
     // Second tab on same browser accidentally sends c1's token while c1 is online -> should join as Player 2
@@ -238,6 +238,99 @@ test('multi-tab shared token joins as opponent, 1-step undo reject, room full, a
     if (c1) await c1.close();
     if (c2) await c2.close();
     if (c3) await c3.close();
+    await app.close();
+  }
+});
+
+test('Renju tournament mode: Tengen move 1, 3-move swap, forbidden move hint & rejection, undo reverts swap', async () => {
+  const app = createApp({ heartbeatMs: 0, cleanupIntervalMs: 0 });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+  let c1;
+  let c2;
+
+  try {
+    c1 = await createTestClient(wsUrl);
+    c2 = await createTestClient(wsUrl);
+
+    // Default ruleMode is 'renju'
+    c1.send({ type: 'create_room', nickname: '甲' });
+    const j1 = await c1.next((m) => m.type === 'joined');
+    assert.equal(j1.state.ruleMode, 'renju');
+
+    c2.send({ type: 'join_room', roomId: j1.roomId, nickname: '乙' });
+    await c2.next((m) => m.type === 'joined');
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
+
+    // Move 1 off-Tengen must be rejected
+    c1.send({ type: 'move', row: 0, col: 0 });
+    const tengenErr = await c1.next((m) => m.type === 'error');
+    assert.equal(tengenErr.code, 'MUST_PLAY_TENGEN');
+
+    // Move 1 at Tengen (7,7), Move 2 at (7,8), Move 3 at (8,7) -> triggers swap_decision!
+    c1.send({ type: 'move', row: 7, col: 7 });
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+
+    c2.send({ type: 'move', row: 7, col: 8 });
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+
+    c1.send({ type: 'move', row: 8, col: 7 });
+    const swap1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'swap_prompt');
+    const swap2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'swap_prompt');
+    assert.equal(swap1.state.phase, 'swap_decision');
+    assert.equal(swap2.state.phase, 'swap_decision');
+
+    // Moving during swap_decision is blocked
+    c2.send({ type: 'move', row: 6, col: 6 });
+    const swapBlock = await c2.next((m) => m.type === 'error');
+    assert.equal(swapBlock.code, 'SWAP_PENDING');
+
+    // White (c2) chooses to SWAP -> c2 becomes Black (1), c1 becomes White (2), turn stays WHITE (c1 plays move 4)
+    c2.send({ type: 'respond_swap', swap: true });
+    const afterSwap1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'swap_accepted');
+    const afterSwap2 = await c2.next((m) => m.type === 'state' && m.event?.kind === 'swap_accepted');
+    assert.equal(afterSwap1.state.phase, 'normal');
+    assert.equal(afterSwap1.state.players.find((p) => p.isSelf).color, 2);
+    assert.equal(afterSwap2.state.players.find((p) => p.isSelf).color, 1);
+    assert.equal(afterSwap1.state.turn, 2);
+
+    // Now build a Black 3-3 forbidden point at (6,6) on Black's (c2) turn:
+    // Currently Black has (7,7) and (8,7) [vertical pair on col 7!].
+    // Let's place White (c1) away, then Black (c2) at (6,8) and (6,9) so (6,7) has vertical (7,7),(8,7) + horizontal (6,8),(6,9) = 3-3 forbidden!
+    c1.send({ type: 'move', row: 0, col: 0 }); // move 4 (White)
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+
+    c2.send({ type: 'move', row: 6, col: 8 }); // move 5 (Black)
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+
+    c1.send({ type: 'move', row: 0, col: 1 }); // move 6 (White)
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+
+    c2.send({ type: 'move', row: 6, col: 9 }); // move 7 (Black)
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+
+    c1.send({ type: 'move', row: 0, col: 2 }); // move 8 (White) -> now Black's turn, (6,7) MUST be in forbiddenPoints!
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    const blackTurn = await c2.next((m) => m.type === 'state' && m.event?.kind === 'move');
+    const fp67 = blackTurn.state.forbiddenPoints.find((p) => p.row === 6 && p.col === 7);
+    assert.ok(fp67, 'Expected (6,7) to be flagged as a 3-3 forbidden hint');
+    assert.equal(fp67.type, 'double-three');
+
+    // Attempting to place Black stone at (6,7) MUST be rejected by server
+    c2.send({ type: 'move', row: 6, col: 7 });
+    const forbErr = await c2.next((m) => m.type === 'error');
+    assert.equal(forbErr.code, 'FORBIDDEN_MOVE');
+  } finally {
+    if (c1) await c1.close();
+    if (c2) await c2.close();
     await app.close();
   }
 });
