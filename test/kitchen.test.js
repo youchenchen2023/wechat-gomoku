@@ -13,8 +13,8 @@ function findTile(grid, char) {
   return null;
 }
 
-test('All 4 Kitchen levels have valid 11x6 layouts, reachable spawns, stations, and recipe crates', () => {
-  assert.equal(KC.LEVELS.length, 4);
+test('All 20 Kitchen levels have valid 11x6 layouts, reachable spawns, stations, and recipe crates', () => {
+  assert.equal(KC.LEVELS.length, 20);
 
   for (let i = 0; i < KC.LEVELS.length; i++) {
     const lvl = KC.LEVELS[i];
@@ -328,4 +328,170 @@ test('Magnetic throw directly into pots (stove, counter, held) and plates (rack,
   assert.equal(resPartnerPlate.effect, 'throw_plate');
   assert.equal(resPartnerPlate.catcherColor, 2);
   assert.ok(KC.matchRecipe(kc1.held[2].contents), 'Partner held plate should now be a complete Fresh Salad!');
+});
+
+test('New Levels 5-8: mushroom soup/steak, horizontal food-truck cheeseburger throw, cheese shrimp & master kitchen', () => {
+  // Level 5 (index 4): Mushroom Soup & Mushroom Steak
+  const kc5 = KC.createInitialKitchenState(4);
+  const p5 = KC.parseLevelGrid(4);
+  const uCrate = findTile(p5.grid, 'U');
+  const oCrate = findTile(p5.grid, 'O');
+  const board5 = findTile(p5.grid, 'C');
+  const pot5 = findTile(p5.grid, 'P');
+  assert.ok(uCrate && oCrate && board5 && pot5);
+
+  // Grab & chop mushroom -> dunk into pot, then grab & chop onion -> dunk into pot -> starts cooking!
+  KC.performInteract(kc5, 1, uCrate.col, uCrate.row);
+  KC.performInteract(kc5, 1, board5.col, board5.row);
+  KC.performWork(kc5, 1, board5.col, board5.row, 1.5);
+  KC.performInteract(kc5, 1, board5.col, board5.row);
+  KC.performInteract(kc5, 1, pot5.col, pot5.row);
+  KC.performInteract(kc5, 1, oCrate.col, oCrate.row);
+  KC.performInteract(kc5, 1, board5.col, board5.row);
+  KC.performWork(kc5, 1, board5.col, board5.row, 1.5);
+  KC.performInteract(kc5, 1, board5.col, board5.row);
+  KC.performInteract(kc5, 1, pot5.col, pot5.row);
+  assert.equal(kc5.items[KC.tileKey(pot5.col, pot5.row)].state, 'cooking');
+  KC.stepKitchenSimulation(kc5, KC.POT_COOK_TIME + 0.2);
+  assert.equal(kc5.items[KC.tileKey(pot5.col, pot5.row)].state, 'cooked');
+
+  // Pour creamy mushroom soup onto clean plate -> matches mushroom_soup recipe!
+  kc5.held[1] = { kind: 'plate', contents: [], dirty: false };
+  KC.performInteract(kc5, 1, pot5.col, pot5.row);
+  assert.equal(KC.matchRecipe(kc5.held[1].contents)?.id, 'mushroom_soup');
+
+  // Level 6 (index 5): Horizontal split food truck — throw chopped meat from upper row 1 straight into bottom frying pan (2,5)!
+  const kc6 = KC.createInitialKitchenState(5);
+  kc6.chefs[1] = { x: 2 * KC.TILE + 40, y: KC.HUD_TOP_H + 1 * KC.TILE + 40, facingX: 0, facingY: 1 };
+  kc6.held[1] = { kind: 'food', ingredient: 'meat', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const truckDunk = KC.performThrow(kc6, 1, kc6.chefs[1].x, kc6.chefs[1].y, 0, 1);
+  assert.equal(truckDunk.changed, true);
+  assert.equal(truckDunk.effect, 'throw_dunk');
+  assert.equal(kc6.items['2,5'].state, 'cooking');
+
+  // Super Cheese Burger recipe match check (bun + cooked meat + chopped cheese + chopped tomato)
+  assert.equal(
+    KC.matchRecipe(['raw:bun', 'cooked:meat', 'chopped:cheese', 'chopped:tomato'])?.id,
+    'super_cheese_burger'
+  );
+
+  // Level 7 (index 6): Cheese Shrimp & Seafood Mushroom Soup recipe matches
+  assert.equal(KC.matchRecipe(['cooked:shrimp', 'chopped:cheese'])?.id, 'cheese_shrimp');
+  assert.equal(KC.matchRecipe(['soup:mushroom_shrimp'])?.id, 'seafood_mushroom_soup');
+  assert.equal(KC.matchRecipe(['cooked:meat', 'cooked:mushroom'])?.id, 'mushroom_steak');
+
+  // Level 8 (index 7): Master kitchen loads with 4 initial plates & wash sink ready
+  const kc8 = KC.createInitialKitchenState(7);
+  assert.equal(kc8.levelIndex, 7);
+  assert.equal(kc8.roundStatus, 'playing');
+  assert.ok(KC.LEVELS[7].recipes.length === 5);
+});
+
+test('Levels 9-20: egg/tomato soup, salmon sushi, donburi, horizontal split II & 20th Royal Banquet finale', () => {
+  // Level 9: Tomato Egg Soup (egg + tomato in copper pot) + Deluxe Egg Burger
+  assert.equal(KC.matchRecipe(['soup:egg_tomato'])?.id, 'tomato_egg_soup');
+  assert.equal(KC.matchRecipe(['raw:bun', 'cooked:meat', 'cooked:egg', 'chopped:cheese'])?.id, 'deluxe_egg_burger');
+  assert.equal(KC.matchRecipe(['cooked:egg', 'cooked:meat'])?.id, 'steak_egg');
+
+  // Level 10 & 11: Salmon Sushi, Shrimp Sushi, Egg Don, Salmon Don, Mushroom Beef Don
+  assert.equal(KC.matchRecipe(['raw:rice', 'chopped:salmon'])?.id, 'salmon_sushi');
+  assert.equal(KC.matchRecipe(['raw:rice', 'cooked:shrimp'])?.id, 'shrimp_sushi');
+  assert.equal(KC.matchRecipe(['raw:rice', 'cooked:egg'])?.id, 'egg_don');
+  assert.equal(KC.matchRecipe(['raw:rice', 'cooked:salmon'])?.id, 'salmon_don');
+  assert.equal(KC.matchRecipe(['raw:rice', 'cooked:meat', 'cooked:mushroom'])?.id, 'mushroom_beef_don');
+  assert.equal(KC.matchRecipe(['cooked:salmon', 'chopped:cheese'])?.id, 'cheese_salmon');
+  assert.equal(KC.matchRecipe(['soup:salmon_shrimp'])?.id, 'salmon_shrimp_soup');
+
+  // Level 16 (index 15): Horizontal Split II — throw chopped shrimp from upper deck straight into bottom pan (2,5)!
+  const kc16 = KC.createInitialKitchenState(15);
+  kc16.chefs[1] = { x: 2 * KC.TILE + 40, y: KC.HUD_TOP_H + 1 * KC.TILE + 40, facingX: 0, facingY: 1 };
+  kc16.held[1] = { kind: 'food', ingredient: 'shrimp', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const dunk16 = KC.performThrow(kc16, 1, kc16.chefs[1].x, kc16.chefs[1].y, 0, 1);
+  assert.equal(dunk16.changed, true);
+  assert.equal(dunk16.effect, 'throw_dunk');
+  assert.equal(kc16.items['2,5'].state, 'cooking');
+
+  // Level 20 (index 19): Royal Banquet finale initializes cleanly with 6 recipes, 2 pots, 2 pans & wash sink
+  const kc20 = KC.createInitialKitchenState(19);
+  assert.equal(kc20.levelIndex, 19);
+  assert.equal(kc20.maxUnlockedLevel, 19);
+  assert.equal(KC.LEVELS[19].recipes.length, 6);
+});
+
+test('Plate stacking: clean plates stack & peel, plated food preserves underClean, dirty plates stack & batch-wash in sink', () => {
+  const kc4 = KC.createInitialKitchenState(3);
+  const p4 = KC.parseLevelGrid(3);
+  const sink = findTile(p4.grid, 'W');
+  const rack = findTile(p4.grid, 'R');
+  const counter = { col: 4, row: 2 };
+
+  // 1. Clean plates can stack cleanly onto any counter and peel 1-by-1 on pickup!
+  kc4.held[1] = { kind: 'plate', contents: [], dirty: false, count: 1 };
+  KC.performInteract(kc4, 1, counter.col, counter.row);
+  kc4.held[1] = { kind: 'plate', contents: [], dirty: false, count: 2 };
+  KC.performInteract(kc4, 1, counter.col, counter.row);
+  assert.equal(kc4.items['4,2'].count, 3);
+  assert.equal(kc4.held[1], null);
+
+  // Drop chopped tomato onto the 3-plate clean stack -> top plate gets tomato, 2 clean plates stay underneath!
+  kc4.held[1] = { kind: 'food', ingredient: 'tomato', state: 'chopped', chopSec: KC.CHOP_TIME };
+  KC.performInteract(kc4, 1, counter.col, counter.row);
+  assert.deepEqual(kc4.items['4,2'].contents, ['chopped:tomato']);
+  assert.equal(kc4.items['4,2'].underClean, 2);
+
+  // Pick up the plated tomato dish -> immediately reveals the remaining 2 clean stacked plates!
+  KC.performInteract(kc4, 1, counter.col, counter.row);
+  assert.deepEqual(kc4.held[1].contents, ['chopped:tomato']);
+  assert.equal(kc4.items['4,2'].dirty, false);
+  assert.equal(kc4.items['4,2'].count, 2);
+  kc4.held[1] = null;
+
+  // 2. Dirty plates stack on rack, pick up as an entire stack, scoop more dirty plates, and stack into Wash Sink!
+  const rKey = KC.tileKey(rack.col, rack.row);
+  kc4.items[rKey] = { kind: 'plate', contents: [], dirty: true, count: 2 };
+  KC.performInteract(kc4, 1, rack.col, rack.row);
+  assert.equal(kc4.held[1].dirty, true);
+  assert.equal(kc4.held[1].count, 2);
+
+  // Drop 2 dirty plates into sink, then bring 1 more dirty plate and stack it right into the same sink!
+  KC.performInteract(kc4, 1, sink.col, sink.row);
+  const sKey = KC.tileKey(sink.col, sink.row);
+  assert.equal(kc4.items[sKey].dirty, true);
+  assert.equal(kc4.items[sKey].count, 2);
+
+  kc4.held[1] = { kind: 'plate', contents: [], dirty: true, count: 1 };
+  KC.performInteract(kc4, 1, sink.col, sink.row);
+  assert.equal(kc4.items[sKey].dirty, true);
+  assert.equal(kc4.items[sKey].count, 3);
+
+  // 3. Batch continuous dishwashing in sink!
+  // Wash #1 -> 2 dirty left soaking, 1 sparkling clean plate drying!
+  const w1 = KC.performWork(kc4, 1, sink.col, sink.row, 1.2);
+  assert.equal(w1.effect, 'wash_done');
+  assert.equal(kc4.items[sKey].dirty, true);
+  assert.equal(kc4.items[sKey].count, 2);
+  assert.equal(kc4.items[sKey].washedCount, 1);
+
+  // Partner grabs the 1 newly washed clean plate right off the sink while 2 dirty plates remain!
+  KC.performInteract(kc4, 2, sink.col, sink.row);
+  assert.equal(kc4.held[2].dirty, false);
+  assert.equal(kc4.held[2].count, 1);
+  assert.equal(kc4.items[sKey].washedCount, undefined);
+  assert.equal(kc4.items[sKey].count, 2);
+  kc4.held[2] = null;
+
+  // Wash #2 and #3 -> sink finishes with a clean stack of 2 sparkling plates!
+  KC.performWork(kc4, 1, sink.col, sink.row, 1.2);
+  assert.equal(kc4.items[sKey].count, 1);
+  assert.equal(kc4.items[sKey].washedCount, 1);
+  KC.performWork(kc4, 1, sink.col, sink.row, 1.2);
+  assert.equal(kc4.items[sKey].dirty, false);
+  assert.equal(kc4.items[sKey].count, 2);
+
+  // Can drop a new dirty plate straight into sink even while 2 washed clean plates are still drying there!
+  kc4.held[1] = { kind: 'plate', contents: [], dirty: true, count: 1 };
+  KC.performInteract(kc4, 1, sink.col, sink.row);
+  assert.equal(kc4.items[sKey].dirty, true);
+  assert.equal(kc4.items[sKey].count, 1);
+  assert.equal(kc4.items[sKey].washedCount, 2);
 });

@@ -613,7 +613,7 @@ test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serv
     const j1 = await c1.next((m) => m.type === 'joined');
     assert.equal(j1.state.gameType, 'kitchen');
     assert.equal(j1.state.kitchen.levelIndex, 0);
-    assert.equal(j1.state.kitchen.maxUnlockedLevel, 3);
+    assert.equal(j1.state.kitchen.maxUnlockedLevel, 19);
 
     c2.send({ type: 'join_room', roomId: j1.roomId, nickname: '阿蓝' });
     const j2 = await c2.next((m) => m.type === 'joined');
@@ -621,11 +621,11 @@ test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serv
     await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
     await c2.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
 
-    // 1. Free level selection allows jumping directly to Level 3 (index 2) and back to Level 1!
-    c1.send({ type: 'kc_select_level', levelIndex: 2 });
-    const lvl3 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');
+    // 1. Free level selection allows jumping directly to Level 20 (index 19) and back to Level 1!
+    c1.send({ type: 'kc_select_level', levelIndex: 19 });
+    const lvl20 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');
     await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');
-    assert.equal(lvl3.state.kitchen.levelIndex, 2);
+    assert.equal(lvl20.state.kitchen.levelIndex, 19);
 
     c1.send({ type: 'kc_select_level', levelIndex: 0 });
     await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');

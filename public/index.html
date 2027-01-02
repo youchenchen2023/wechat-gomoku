@@ -208,10 +208,7 @@
           <div id="kitchen-rule-section" class="rule-section hidden">
             <span class="field-label">选择开局餐厅（4 关自由选关 · 局内随时可换）</span>
             <div id="kc-lobby-levels" class="fw-journey-preview kc-level-picker">
-              <button class="fw-journey-step kc-lvl-pick active" type="button" data-level="0">1. 阳光沙拉吧</button>
-              <button class="fw-journey-step kc-lvl-pick" type="button" data-level="1">2. 暖心浓汤屋</button>
-              <button class="fw-journey-step kc-lvl-pick" type="button" data-level="2">3. 默契传菜岛</button>
-              <button class="fw-journey-step kc-lvl-pick" type="button" data-level="3">4. 星级海鲜坊</button>
+              <!-- Populated dynamically from KitchenCore.LEVELS (1..20) -->
             </div>
             <div id="kc-lobby-avatars" class="kc-lobby-avatars">
               <button class="fw-journey-step kc-pair-pick active" type="button" data-p1="eggplant" data-p2="calf">🍆🐮 乖巧茄子 &amp; 高地小牛</button>
@@ -339,6 +336,11 @@
               <button class="fw-mini-lvl locked" type="button" data-level="4">🔒5</button>
               <button class="fw-mini-lvl locked" type="button" data-level="5">🔒6</button>
             </div>
+            <div id="kc-hud-lvl-ctrl" class="kc-hud-lvl-ctrl hidden">
+              <button id="btn-kc-lvl-prev" class="fw-mini-lvl" type="button" title="上一关">◀</button>
+              <button id="btn-kc-lvl-picker" class="fw-fs-btn" type="button" title="打开20关自由选关面板">选关 1/20 ▾</button>
+              <button id="btn-kc-lvl-next" class="fw-mini-lvl" type="button" title="下一关">▶</button>
+            </div>
             <button id="btn-fw-hud-restart" class="fw-fs-btn fw-immersive-only" type="button" title="重来本关">
               重来
             </button>
@@ -401,6 +403,15 @@
             <button class="kc-av-btn" type="button" data-color="2" data-avatar="maltese">🐶 小白狗</button>
             <button class="kc-av-btn" type="button" data-color="2" data-avatar="retriever">🐕 小棕狗</button>
           </div>
+        </div>
+
+        <!-- Kitchen 20-Level Grid Picker Popover -->
+        <div id="kc-level-bar" class="kc-level-bar hidden">
+          <div class="kc-lvl-bar-head">
+            <span class="kc-av-title">🍳 20 家星级餐厅 · 全部自由选关</span>
+            <button id="btn-kc-level-done" class="fw-fs-btn active" type="button">关闭</button>
+          </div>
+          <div id="kc-level-grid" class="kc-level-grid"></div>
         </div>
 
         <div id="board-frame" class="board-frame">

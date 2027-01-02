@@ -172,6 +172,13 @@
     fwLevelTitle: document.getElementById('fw-level-title'),
     fwGemsCounter: document.getElementById('fw-gems-counter'),
     fwHudLevels: document.getElementById('fw-hud-levels'),
+    kcHudLvlCtrl: document.getElementById('kc-hud-lvl-ctrl'),
+    btnKcLvlPrev: document.getElementById('btn-kc-lvl-prev'),
+    btnKcLvlPicker: document.getElementById('btn-kc-lvl-picker'),
+    btnKcLvlNext: document.getElementById('btn-kc-lvl-next'),
+    kcLevelBar: document.getElementById('kc-level-bar'),
+    kcLevelGrid: document.getElementById('kc-level-grid'),
+    btnKcLevelDone: document.getElementById('btn-kc-level-done'),
     btnFwHudRestart: document.getElementById('btn-fw-hud-restart'),
     btnFwBgm: document.getElementById('btn-fw-bgm'),
     btnKcAvatar: document.getElementById('btn-kc-avatar'),
@@ -305,6 +312,7 @@
     selectedKitchenLevel: 0,
     selectedKitchenAvatars: { 1: 'eggplant', 2: 'calf' },
     kcAvatarPickerOpen: false,
+    kcLevelPickerOpen: false,
     fwSoloTry: false,
     fwSoloCompleted: new Set(),
     kcSoloTry: false,
@@ -1385,12 +1393,23 @@
 
     // Arcade HUD & Touch pads
     el.fwHud.classList.toggle('hidden', !arcadeMode);
+    if (el.fwHudLevels) el.fwHudLevels.classList.toggle('hidden', !fwMode);
+    if (el.kcHudLvlCtrl) el.kcHudLvlCtrl.classList.toggle('hidden', !kcMode);
     if (el.btnKcAvatar) {
       el.btnKcAvatar.classList.toggle('hidden', !kcMode);
       el.btnKcAvatar.classList.toggle('active', kcMode && state.kcAvatarPickerOpen);
     }
     if (!kcMode && state.kcAvatarPickerOpen) {
       state.kcAvatarPickerOpen = false;
+    }
+    if (!kcMode && state.kcLevelPickerOpen) {
+      state.kcLevelPickerOpen = false;
+    }
+    if (el.btnKcLvlPicker) {
+      el.btnKcLvlPicker.classList.toggle('active', kcMode && state.kcLevelPickerOpen);
+    }
+    if (el.kcLevelBar) {
+      el.kcLevelBar.classList.toggle('hidden', !(kcMode && state.kcLevelPickerOpen));
     }
     if (el.kcAvatarBar) {
       el.kcAvatarBar.classList.toggle('hidden', !(kcMode && state.kcAvatarPickerOpen));
@@ -1545,8 +1564,10 @@
         const maxUnlocked = getFirewaterMaxUnlocked();
 
         el.fwHudLevels.querySelectorAll('.fw-mini-lvl').forEach((btn) => {
-          btn.classList.remove('hidden');
           const idx = Number(btn.dataset.level);
+          const inRange = idx < fw.totalLevels;
+          btn.classList.toggle('hidden', !inRange);
+          if (!inRange) return;
           const isUnlocked = idx <= maxUnlocked;
           const isCleared = completedSet.has(idx);
           btn.classList.toggle('active', idx === fw.levelIndex);
@@ -1617,26 +1638,29 @@
           ? state.kcSoloCompleted
           : new Set(kc.completedLevels || []);
         const bestStars = isSolo ? state.kcSoloBestStars : (kc.bestStars || {});
-        const maxUnlocked = getKitchenMaxUnlocked();
 
-        el.fwHudLevels.querySelectorAll('.fw-mini-lvl').forEach((btn) => {
-          const idx = Number(btn.dataset.level);
-          const inRange = idx < totalLevels;
-          btn.classList.toggle('hidden', !inRange);
-          if (!inRange) return;
-          const isUnlocked = idx <= maxUnlocked;
-          const isCleared = completedSet.has(idx);
-          btn.classList.toggle('active', idx === kc.levelIndex);
-          btn.classList.toggle('cleared', isCleared);
-          btn.classList.toggle('locked', !isUnlocked);
-          if (!isUnlocked) {
-            btn.textContent = `🔒${idx + 1}`;
-          } else if (bestStars[idx]) {
-            btn.textContent = `${'★'.repeat(bestStars[idx])}${idx + 1}`;
-          } else {
-            btn.textContent = String(idx + 1);
-          }
-        });
+        if (el.btnKcLvlPicker) {
+          el.btnKcLvlPicker.textContent = `选关 ${kc.levelIndex + 1}/${totalLevels} ▾`;
+        }
+        if (el.btnKcLvlPrev) {
+          el.btnKcLvlPrev.disabled = kc.levelIndex <= 0;
+        }
+        if (el.btnKcLvlNext) {
+          el.btnKcLvlNext.disabled = kc.levelIndex >= totalLevels - 1;
+        }
+        if (el.kcLevelGrid) {
+          el.kcLevelGrid.querySelectorAll('.kc-lvl-tile').forEach((tile) => {
+            const idx = Number(tile.dataset.level);
+            const st = bestStars[idx] || 0;
+            const isCleared = completedSet.has(idx) || st > 0;
+            tile.classList.toggle('active', idx === kc.levelIndex);
+            tile.classList.toggle('cleared', isCleared);
+            const starEl = tile.querySelector('.kc-lvl-stars');
+            if (starEl) {
+              starEl.textContent = st > 0 ? `${'★'.repeat(st)}${'☆'.repeat(3 - st)}` : '☆☆☆';
+            }
+          });
+        }
 
         const isFinished = kc.roundStatus === 'finished';
         el.fwClearOverlay.classList.toggle('hidden', !isFinished);
@@ -1658,7 +1682,7 @@
           if (!stats.passed) {
             el.fwClearTitle.textContent = `第 ${kc.levelIndex + 1} 关差一点点！`;
           } else if (!hasNext) {
-            el.fwClearTitle.textContent = '🎉 全部 4 家星级餐厅通关！';
+            el.fwClearTitle.textContent = `🎉 全部 ${totalLevels} 家星级餐厅通关！`;
           } else {
             el.fwClearTitle.textContent = `第 ${kc.levelIndex + 1} 关圆满打烊！`;
           }
@@ -2660,10 +2684,92 @@
   bindDraggablePadGroup(el.fwDpad, 'left');
   bindDraggablePadGroup(el.btnFwJump, 'right');
 
+  // Populate all 20 Kitchen restaurant buttons dynamically from KitchenCore.LEVELS
+  if (global.KitchenCore && Array.isArray(global.KitchenCore.LEVELS)) {
+    const levels = global.KitchenCore.LEVELS;
+    if (el.kcLobbyLevels) {
+      el.kcLobbyLevels.innerHTML = '';
+      levels.forEach((lvl, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `fw-journey-step kc-lvl-pick${idx === state.selectedKitchenLevel ? ' active' : ''}`;
+        b.dataset.level = String(idx);
+        b.textContent = `${lvl.id}. ${lvl.name}`;
+        el.kcLobbyLevels.appendChild(b);
+      });
+    }
+    if (el.kcLevelGrid) {
+      el.kcLevelGrid.innerHTML = '';
+      levels.forEach((lvl, idx) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'kc-lvl-tile';
+        tile.dataset.level = String(idx);
+        tile.innerHTML = `<span class="kc-lvl-tile-top"><span>第${lvl.id}关</span><span class="kc-lvl-stars">☆☆☆</span></span><span class="kc-lvl-tile-name">${lvl.name}</span>`;
+        el.kcLevelGrid.appendChild(tile);
+      });
+    }
+  }
+
+  function selectKitchenLevelByIndex(idx) {
+    const total = global.KitchenCore.LEVELS.length;
+    const nextIdx = Math.max(0, Math.min(total - 1, idx));
+    state.kcLevelPickerOpen = false;
+    if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
+      kitchenGame.loadLevel(nextIdx, null, { resetChefs: true });
+      if (state.room.kitchen) {
+        state.room.kitchen.levelIndex = nextIdx;
+        state.room.kitchen.levelName = global.KitchenCore.LEVELS[nextIdx].name;
+      }
+      renderRoom();
+    } else {
+      sendWS({ type: 'kc_select_level', levelIndex: nextIdx });
+      renderRoom();
+    }
+  }
+
+  if (el.btnKcLvlPicker) {
+    el.btnKcLvlPicker.addEventListener('click', () => {
+      if (!isKitchenRoom()) return;
+      if (state.padEditMode) setPadEditMode(false);
+      if (state.kcAvatarPickerOpen) state.kcAvatarPickerOpen = false;
+      state.kcLevelPickerOpen = !state.kcLevelPickerOpen;
+      renderRoom();
+    });
+  }
+  if (el.btnKcLevelDone) {
+    el.btnKcLevelDone.addEventListener('click', () => {
+      state.kcLevelPickerOpen = false;
+      renderRoom();
+    });
+  }
+  if (el.btnKcLvlPrev) {
+    el.btnKcLvlPrev.addEventListener('click', () => {
+      if (!isKitchenRoom()) return;
+      const cur = state.kcSoloTry ? kitchenGame.levelIndex : (state.room?.kitchen?.levelIndex || 0);
+      if (cur > 0) selectKitchenLevelByIndex(cur - 1);
+    });
+  }
+  if (el.btnKcLvlNext) {
+    el.btnKcLvlNext.addEventListener('click', () => {
+      if (!isKitchenRoom()) return;
+      const cur = state.kcSoloTry ? kitchenGame.levelIndex : (state.room?.kitchen?.levelIndex || 0);
+      if (cur + 1 < global.KitchenCore.LEVELS.length) selectKitchenLevelByIndex(cur + 1);
+    });
+  }
+  if (el.kcLevelGrid) {
+    el.kcLevelGrid.addEventListener('click', (e) => {
+      const tile = e.target.closest('.kc-lvl-tile');
+      if (!tile) return;
+      selectKitchenLevelByIndex(Number(tile.dataset.level) || 0);
+    });
+  }
+
   if (el.btnKcAvatar) {
     el.btnKcAvatar.addEventListener('click', () => {
       if (!isKitchenRoom()) return;
       if (state.padEditMode) setPadEditMode(false);
+      if (state.kcLevelPickerOpen) state.kcLevelPickerOpen = false;
       state.kcAvatarPickerOpen = !state.kcAvatarPickerOpen;
       renderRoom();
     });
@@ -2709,6 +2815,7 @@
   if (el.btnFwLayout) {
     el.btnFwLayout.addEventListener('click', () => {
       if (state.kcAvatarPickerOpen) state.kcAvatarPickerOpen = false;
+      if (state.kcLevelPickerOpen) state.kcLevelPickerOpen = false;
       setPadEditMode(!state.padEditMode);
     });
   }

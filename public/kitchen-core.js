@@ -27,6 +27,11 @@
     meat:    { name: '鲜肉', choppable: true,  potCookable: false, panCookable: true,  rawPlatable: false, choppedPlatable: false },
     bun:     { name: '汉堡胚', choppable: false, potCookable: false, panCookable: false, rawPlatable: true,  choppedPlatable: true },
     shrimp:  { name: '鲜虾', choppable: true,  potCookable: true,  panCookable: true,  rawPlatable: false, choppedPlatable: false },
+    mushroom:{ name: '鲜蘑菇', choppable: true, potCookable: true,  panCookable: true,  rawPlatable: false, choppedPlatable: false },
+    cheese:  { name: '芝士', choppable: true,  potCookable: false, panCookable: false, rawPlatable: false, choppedPlatable: true },
+    salmon:  { name: '三文鱼', choppable: true, potCookable: true,  panCookable: true,  rawPlatable: false, choppedPlatable: true },
+    rice:    { name: '米饭', choppable: false, potCookable: false, panCookable: false, rawPlatable: true,  choppedPlatable: true },
+    egg:     { name: '鸡蛋', choppable: true,  potCookable: true,  panCookable: true,  rawPlatable: false, choppedPlatable: false },
   };
 
   // Canonical dish recipes (matched by sorted item keys on a plate)
@@ -110,6 +115,158 @@
       needs: ['chopped:lettuce', 'cooked:shrimp'],
       icons: ['shrimp', 'lettuce'],
       cookMethod: 'pan',
+    },
+    mushroom_soup: {
+      id: 'mushroom_soup',
+      name: '奶油蘑菇汤',
+      points: 54,
+      needs: ['soup:mushroom_onion'],
+      icons: ['mushroom', 'onion'],
+      cookMethod: 'pot',
+    },
+    double_mushroom_soup: {
+      id: 'double_mushroom_soup',
+      name: '双倍菌菇锅',
+      points: 50,
+      needs: ['soup:mushroom_mushroom'],
+      icons: ['mushroom', 'mushroom'],
+      cookMethod: 'pot',
+    },
+    mushroom_steak: {
+      id: 'mushroom_steak',
+      name: '黑椒菌菇扒',
+      points: 62,
+      needs: ['cooked:meat', 'cooked:mushroom'],
+      icons: ['meat', 'mushroom'],
+      cookMethod: 'pan',
+    },
+    cheese_burger: {
+      id: 'cheese_burger',
+      name: '芝士瀑布堡',
+      points: 62,
+      needs: ['chopped:cheese', 'cooked:meat', 'raw:bun'],
+      icons: ['bun', 'meat', 'cheese'],
+      cookMethod: 'pan',
+    },
+    super_cheese_burger: {
+      id: 'super_cheese_burger',
+      name: '满贯芝士堡',
+      points: 74,
+      needs: ['chopped:cheese', 'chopped:tomato', 'cooked:meat', 'raw:bun'],
+      icons: ['bun', 'meat', 'cheese', 'tomato'],
+      cookMethod: 'pan',
+    },
+    cheese_shrimp: {
+      id: 'cheese_shrimp',
+      name: '芝士焗鲜虾',
+      points: 60,
+      needs: ['chopped:cheese', 'cooked:shrimp'],
+      icons: ['shrimp', 'cheese'],
+      cookMethod: 'pan',
+    },
+    seafood_mushroom_soup: {
+      id: 'seafood_mushroom_soup',
+      name: '海鲜菌菇煲',
+      points: 64,
+      needs: ['soup:mushroom_shrimp'],
+      icons: ['shrimp', 'mushroom'],
+      cookMethod: 'pot',
+    },
+    tomato_egg_soup: {
+      id: 'tomato_egg_soup',
+      name: '番茄鸡蛋汤',
+      points: 46,
+      needs: ['soup:egg_tomato'],
+      icons: ['egg', 'tomato'],
+      cookMethod: 'pot',
+    },
+    steak_egg: {
+      id: 'steak_egg',
+      name: '太阳蛋牛排',
+      points: 62,
+      needs: ['cooked:egg', 'cooked:meat'],
+      icons: ['meat', 'egg'],
+      cookMethod: 'pan',
+    },
+    egg_burger: {
+      id: 'egg_burger',
+      name: '黄金流心蛋堡',
+      points: 64,
+      needs: ['cooked:egg', 'cooked:meat', 'raw:bun'],
+      icons: ['bun', 'meat', 'egg'],
+      cookMethod: 'pan',
+    },
+    deluxe_egg_burger: {
+      id: 'deluxe_egg_burger',
+      name: '芝士双蛋堡',
+      points: 78,
+      needs: ['chopped:cheese', 'cooked:egg', 'cooked:meat', 'raw:bun'],
+      icons: ['bun', 'meat', 'cheese', 'egg'],
+      cookMethod: 'pan',
+    },
+    salmon_sushi: {
+      id: 'salmon_sushi',
+      name: '三文鱼寿司',
+      points: 46,
+      needs: ['chopped:salmon', 'raw:rice'],
+      icons: ['rice', 'salmon'],
+      cookMethod: 'chop',
+    },
+    shrimp_sushi: {
+      id: 'shrimp_sushi',
+      name: '鲜虾寿司',
+      points: 54,
+      needs: ['cooked:shrimp', 'raw:rice'],
+      icons: ['rice', 'shrimp'],
+      cookMethod: 'pan',
+    },
+    salmon_salad: {
+      id: 'salmon_salad',
+      name: '三文鱼鲜沙拉',
+      points: 48,
+      needs: ['chopped:lettuce', 'chopped:salmon'],
+      icons: ['salmon', 'lettuce'],
+      cookMethod: 'chop',
+    },
+    egg_don: {
+      id: 'egg_don',
+      name: '滑蛋盖饭',
+      points: 48,
+      needs: ['cooked:egg', 'raw:rice'],
+      icons: ['rice', 'egg'],
+      cookMethod: 'pan',
+    },
+    salmon_don: {
+      id: 'salmon_don',
+      name: '香煎三文鱼饭',
+      points: 58,
+      needs: ['cooked:salmon', 'raw:rice'],
+      icons: ['rice', 'salmon'],
+      cookMethod: 'pan',
+    },
+    mushroom_beef_don: {
+      id: 'mushroom_beef_don',
+      name: '菌菇牛排饭',
+      points: 72,
+      needs: ['cooked:meat', 'cooked:mushroom', 'raw:rice'],
+      icons: ['rice', 'meat', 'mushroom'],
+      cookMethod: 'pan',
+    },
+    cheese_salmon: {
+      id: 'cheese_salmon',
+      name: '芝士烤三文鱼',
+      points: 64,
+      needs: ['chopped:cheese', 'cooked:salmon'],
+      icons: ['salmon', 'cheese'],
+      cookMethod: 'pan',
+    },
+    salmon_shrimp_soup: {
+      id: 'salmon_shrimp_soup',
+      name: '海鲜鲜鱼锅',
+      points: 66,
+      needs: ['soup:salmon_shrimp'],
+      icons: ['salmon', 'shrimp'],
+      cookMethod: 'pot',
     },
   };
 
@@ -248,6 +405,310 @@
         '##X#C#C#WR#',
       ],
     },
+    {
+      id: 5,
+      name: '森林菌菇屋',
+      subtitle: '新增鲜蘑菇！左侧熬奶油菌菇汤、右侧煎黑椒菌菇扒，双区默契配合！',
+      durationSec: 170,
+      starTargets: [100, 185, 275],
+      recipes: ['mushroom_soup', 'double_mushroom_soup', 'mushroom_steak'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '##P#P#F#F##',
+        'U....#....M',
+        '#.1..#..2.S',
+        'O.........S',
+        '#..#...#..R',
+        '##X#C#C#R##',
+      ],
+    },
+    {
+      id: 6,
+      name: '芝士汉堡车',
+      subtitle: '上下分边餐车！上排切肉切芝士直接抛过长台进煎锅，下排组堡火速出餐！',
+      durationSec: 175,
+      starTargets: [110, 200, 295],
+      recipes: ['cheese_burger', 'super_cheese_burger', 'classic_burger'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '#M#C#Z#C#T#',
+        'B..1......X',
+        '###########',
+        'R..2......S',
+        '#.........S',
+        '##F#F#X#R##',
+      ],
+    },
+    {
+      id: 7,
+      name: '芝士海味馆',
+      subtitle: '回字形环岛厨房！芝士焗鲜虾、海鲜菌菇煲配洗碗池，环岛传菜超丝滑！',
+      durationSec: 185,
+      starTargets: [115, 210, 310],
+      recipes: ['cheese_shrimp', 'seafood_mushroom_soup', 'shrimp_soup', 'seared_shrimp'],
+      dirtyPlates: true,
+      orderIntervalSec: 15,
+      initialPlates: 4,
+      layout: [
+        '#P#F#F#P#W#',
+        'H.........Z',
+        '#1..###..2S',
+        'U...###...S',
+        'T.........R',
+        '##X#C#C#LR#',
+      ],
+    },
+    {
+      id: 8,
+      name: '满汉三星殿',
+      subtitle: '终极双岛通道米其林大厨考场！7种食材全开，芝士堡/菌菇扒/海鲜煲齐冲三星！',
+      durationSec: 200,
+      starTargets: [130, 235, 350],
+      recipes: ['super_cheese_burger', 'mushroom_steak', 'seafood_mushroom_soup', 'cheese_shrimp', 'mushroom_soup'],
+      dirtyPlates: true,
+      orderIntervalSec: 14,
+      initialPlates: 4,
+      layout: [
+        '#P#F#W#F#P#',
+        'M.........H',
+        'U.1.#.#.2.S',
+        'O...#.#...S',
+        'T.........R',
+        '#B#C#Z#CRX#',
+      ],
+    },
+    {
+      id: 9,
+      name: '暖胃番茄蛋',
+      subtitle: '新增土鸡蛋！打蛋熬国民番茄鸡蛋汤、煎流心太阳蛋牛排与蛋堡！',
+      durationSec: 170,
+      starTargets: [105, 190, 285],
+      recipes: ['tomato_egg_soup', 'steak_egg', 'egg_burger'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '##P#P#F#F##',
+        'G.........M',
+        '#.1.#...2.S',
+        'T.....#...S',
+        'B.........R',
+        '##X#C#C#R##',
+      ],
+    },
+    {
+      id: 10,
+      name: '东京寿司屋',
+      subtitle: '新增香软米饭与鲜三文鱼！切厚切刺身捏寿司、煎鲜虾配米饭！',
+      durationSec: 170,
+      starTargets: [105, 195, 290],
+      recipes: ['salmon_sushi', 'shrimp_sushi', 'salmon_salad'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '#A#C#F#F#C#',
+        'E.........H',
+        '#.1.###.2.S',
+        'L.........S',
+        '#....#....R',
+        '##X#C#C#R##',
+      ],
+    },
+    {
+      id: 11,
+      name: '深夜盖饭铺',
+      subtitle: '暖心日式L型吧台！滑蛋盖饭、香煎三文鱼饭、菌菇牛排饭配洗碗池！',
+      durationSec: 185,
+      starTargets: [120, 215, 320],
+      recipes: ['egg_don', 'salmon_don', 'mushroom_beef_don', 'tomato_egg_soup'],
+      dirtyPlates: true,
+      orderIntervalSec: 15,
+      initialPlates: 4,
+      layout: [
+        '#P#F#F#W#P#',
+        'G.........A',
+        'E.1.##..2.S',
+        'U....#....S',
+        'M.........R',
+        '#T#C#C#RX##',
+      ],
+    },
+    {
+      id: 12,
+      name: '双岛抛菜谷',
+      subtitle: '左右分边升级版！左岸切三文鱼/蛋/芝士抛过中台进煎锅，右岸配米饭出餐！',
+      durationSec: 180,
+      starTargets: [115, 210, 310],
+      recipes: ['salmon_don', 'egg_don', 'cheese_salmon', 'salmon_sushi'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '#A#C##F#F##',
+        'G....#....E',
+        '#.1..#..2.S',
+        'Z....#....S',
+        'C....#....R',
+        '##X####R#X#',
+      ],
+    },
+    {
+      id: 13,
+      name: '黄金早午餐',
+      subtitle: 'U型早午餐吧台！黄金流心蛋堡、芝士双蛋堡配奶油蘑菇汤香气四溢！',
+      durationSec: 180,
+      starTargets: [120, 220, 325],
+      recipes: ['egg_burger', 'deluxe_egg_burger', 'steak_egg', 'mushroom_soup'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '#P#F#F#P#B#',
+        'M.........Z',
+        'G.1.....2.S',
+        'U..#####..S',
+        'O.........R',
+        '##X#C#C#R##',
+      ],
+    },
+    {
+      id: 14,
+      name: '海风刺身船',
+      subtitle: '甲板双廊海鲜厨房！海鲜鲜鱼锅、芝士烤三文鱼、双味寿司齐上阵！',
+      durationSec: 190,
+      starTargets: [125, 230, 340],
+      recipes: ['salmon_shrimp_soup', 'cheese_salmon', 'salmon_sushi', 'shrimp_sushi', 'seafood_mushroom_soup'],
+      dirtyPlates: true,
+      orderIntervalSec: 15,
+      initialPlates: 4,
+      layout: [
+        '#P#P#F#F#W#',
+        'A.........H',
+        '#1.##.##.2S',
+        'U.........S',
+        'Z.........R',
+        '#E#C#X#C#R#',
+      ],
+    },
+    {
+      id: 15,
+      name: '十字迷宫厨',
+      subtitle: '经典十字星中岛！四区食材穿梭传菜，善用抛菜跨岛事半功倍！',
+      durationSec: 185,
+      starTargets: [125, 225, 335],
+      recipes: ['cheese_burger', 'tomato_egg_soup', 'mushroom_steak', 'salmon_sushi'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '#P#F###F#P#',
+        'M....#....A',
+        'U.1.###.2.S',
+        'Z....#....S',
+        'T.........R',
+        '#B#CG#CE#X#',
+      ],
+    },
+    {
+      id: 16,
+      name: '上下传送阁',
+      subtitle: '上下分边海鲜阁！上层切菜熬鲜锅并抛料给下层，下层煎烤洗盘速出餐！',
+      durationSec: 195,
+      starTargets: [130, 235, 345],
+      recipes: ['seafood_mushroom_soup', 'cheese_shrimp', 'salmon_shrimp_soup', 'egg_don'],
+      dirtyPlates: true,
+      orderIntervalSec: 15,
+      initialPlates: 4,
+      layout: [
+        '#U#P#H#C#A#',
+        'G..1......Z',
+        '###########',
+        'E..2......S',
+        'W.........S',
+        '##F#F#C#RX#',
+      ],
+    },
+    {
+      id: 17,
+      name: '双子火锅城',
+      subtitle: '四口铜锅火力全开！记得端起热锅防烧糊，直接把切好的菜扔进锅里！',
+      durationSec: 190,
+      starTargets: [130, 240, 355],
+      recipes: ['tomato_egg_soup', 'mushroom_soup', 'salmon_shrimp_soup', 'shrimp_soup', 'duo_soup'],
+      dirtyPlates: false,
+      orderIntervalSec: 14,
+      initialPlates: 4,
+      layout: [
+        '#P#P###P#P#',
+        'T.........A',
+        'G.1.#.#.2.S',
+        'U.........S',
+        'O.........R',
+        '#H#C#X#C#R#',
+      ],
+    },
+    {
+      id: 18,
+      name: '铁板烧酒场',
+      subtitle: '四口铸铁平底锅滋滋作响！牛排、菌菇、鲜虾、三文鱼全线高燃煎烤！',
+      durationSec: 195,
+      starTargets: [135, 245, 365],
+      recipes: ['mushroom_steak', 'steak_egg', 'cheese_salmon', 'cheese_shrimp', 'seared_shrimp'],
+      dirtyPlates: true,
+      orderIntervalSec: 14,
+      initialPlates: 4,
+      layout: [
+        '#F#F#W#F#F#',
+        'M.........A',
+        'U.1.##..2.S',
+        'G.....##..S',
+        'Z.........R',
+        '#H#C#L#CRX#',
+      ],
+    },
+    {
+      id: 19,
+      name: '巅峰双拼岛',
+      subtitle: '三柱闪避极速赛道！冲刺穿梭传菜、隔柱磁吸抛进锅盘冲刺三星！',
+      durationSec: 200,
+      starTargets: [140, 255, 380],
+      recipes: ['deluxe_egg_burger', 'salmon_don', 'seafood_mushroom_soup', 'cheese_shrimp', 'steak_egg'],
+      dirtyPlates: true,
+      orderIntervalSec: 14,
+      initialPlates: 4,
+      layout: [
+        '#P#F#W#F#P#',
+        'M.........A',
+        'G1.#.#.#.2S',
+        'U.........S',
+        'H.........R',
+        '#B#C#Z#CEX#',
+      ],
+    },
+    {
+      id: 20,
+      name: '萌厨世界之巅',
+      subtitle: '第20关皇家终极盛宴！9大食材、6道满汉世界名菜全开，双人默契封神之战！',
+      durationSec: 215,
+      starTargets: [155, 280, 420],
+      recipes: ['deluxe_egg_burger', 'salmon_shrimp_soup', 'mushroom_beef_don', 'cheese_salmon', 'tomato_egg_soup', 'super_cheese_burger'],
+      dirtyPlates: true,
+      orderIntervalSec: 13,
+      initialPlates: 4,
+      layout: [
+        '#PF#WPF#TH#',
+        'M.........B',
+        'G.1.#.#.2.S',
+        'U...###...S',
+        'A.........R',
+        '#E#C#Z#CRX#',
+      ],
+    },
   ];
 
   const TILE_META = {
@@ -268,6 +729,11 @@
     'M': { type: 'crate', solid: true, ingredient: 'meat' },
     'B': { type: 'crate', solid: true, ingredient: 'bun' },
     'H': { type: 'crate', solid: true, ingredient: 'shrimp' },
+    'U': { type: 'crate', solid: true, ingredient: 'mushroom' },
+    'Z': { type: 'crate', solid: true, ingredient: 'cheese' },
+    'A': { type: 'crate', solid: true, ingredient: 'salmon' },
+    'E': { type: 'crate', solid: true, ingredient: 'rice' },
+    'G': { type: 'crate', solid: true, ingredient: 'egg' },
   };
 
   function clampLevelIndex(raw) {
@@ -362,6 +828,38 @@
     };
   }
 
+  function getPlateCount(p) {
+    return Math.max(1, Number(p?.count) || 1);
+  }
+
+  function isEmptyCleanPlate(p) {
+    return Boolean(p && p.kind === 'plate' && !p.dirty && (!p.contents || p.contents.length === 0));
+  }
+
+  function isDirtyPlate(p) {
+    return Boolean(p && p.kind === 'plate' && p.dirty);
+  }
+
+  function makePlate({ contents = [], dirty = false, count = 1, washedCount = 0, underClean = 0 } = {}) {
+    const p = {
+      kind: 'plate',
+      contents: contents.slice(),
+      dirty: Boolean(dirty),
+      count: Math.max(1, Number(count) || 1),
+    };
+    if (washedCount > 0) p.washedCount = washedCount;
+    if (underClean > 0) p.underClean = underClean;
+    return p;
+  }
+
+  function peelTopForPlating(plate) {
+    const cnt = getPlateCount(plate);
+    if (cnt > 1) {
+      plate.underClean = (plate.underClean || 0) + (cnt - 1);
+      plate.count = 1;
+    }
+  }
+
   function createInitialKitchenState(levelIndex = 0, completedLevels = [], bestStars = {}, avatars = null) {
     const completed = Array.from(new Set(completedLevels)).sort((a, b) => a - b);
     const maxUnlockedLevel = computeMaxUnlockedLevel(completed);
@@ -371,8 +869,9 @@
 
     // Station items map keyed by "col,row"
     const items = {};
-    // Pre-populate pots, pans, and starting clean plates on plate racks
+    // Pre-populate pots, pans, and visibly stacked starting clean plates on plate racks!
     let platesPlaced = 0;
+    const targetPlates = lvl.initialPlates || 3;
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const cell = parsed.grid[r][c];
@@ -381,14 +880,26 @@
           items[key] = { kind: 'pot', ingredients: [], cookSec: 0, state: 'empty' };
         } else if (cell.type === 'pan') {
           items[key] = { kind: 'pan', ingredient: null, cookSec: 0, state: 'empty' };
-        } else if (cell.type === 'plate_rack' && platesPlaced < (lvl.initialPlates || 3)) {
-          items[key] = { kind: 'plate', contents: [], dirty: false };
+        } else if (cell.type === 'plate_rack' && platesPlaced < targetPlates) {
+          items[key] = makePlate({ dirty: false, count: 1 });
           platesPlaced += 1;
         }
       }
     }
-    // If more initial plates than rack tiles, place remaining on nearby plain counter or stack count
-    let plateStack = Math.max(0, (lvl.initialPlates || 3) - platesPlaced);
+    // Stack any remaining initial plates neatly onto the plate racks so every plate is visible in 3D!
+    let rackIdx = 0;
+    while (platesPlaced < targetPlates && parsed.plateRacks.length > 0) {
+      const rack = parsed.plateRacks[rackIdx % parsed.plateRacks.length];
+      const rKey = tileKey(rack.col, rack.row);
+      if (items[rKey] && items[rKey].kind === 'plate') {
+        items[rKey].count = getPlateCount(items[rKey]) + 1;
+      } else {
+        items[rKey] = makePlate({ dirty: false, count: 1 });
+      }
+      platesPlaced += 1;
+      rackIdx += 1;
+    }
+    const plateStack = Math.max(0, targetPlates - platesPlaced);
 
     // Start with 2 appetizing orders right away
     const orders = [
@@ -432,7 +943,13 @@
   function cloneItem(it) {
     if (!it) return null;
     if (it.kind === 'plate') {
-      return { kind: 'plate', contents: it.contents.slice(), dirty: Boolean(it.dirty) };
+      return makePlate({
+        contents: it.contents || [],
+        dirty: Boolean(it.dirty),
+        count: getPlateCount(it),
+        washedCount: it.washedCount || 0,
+        underClean: it.underClean || 0,
+      });
     }
     if (it.kind === 'pot') {
       return { kind: 'pot', ingredients: it.ingredients.slice(), cookSec: it.cookSec, state: it.state };
@@ -646,19 +1163,67 @@
       };
     }
 
-    // 3. WASH SINK (洗碗池)
+    // 3. WASH SINK (洗碗池 — supports stacking dirty plates & batch continuous washing!)
     if (cell.type === 'sink') {
-      if (held && held.kind === 'plate' && held.dirty && !stationItem) {
-        kc.items[key] = held;
-        kc.held[chefColor] = null;
-        kc.sinkWash[key] = 0;
-        return { changed: true, effect: 'drop', col, row };
+      // Drop or stack dirty plate(s) directly into the sink!
+      if (held && isDirtyPlate(held)) {
+        const addCnt = getPlateCount(held);
+        if (!stationItem) {
+          kc.items[key] = makePlate({ dirty: true, count: addCnt });
+          kc.held[chefColor] = null;
+          kc.sinkWash[key] = 0;
+          return { changed: true, effect: 'drop', col, row };
+        }
+        if (isDirtyPlate(stationItem)) {
+          stationItem.count = getPlateCount(stationItem) + addCnt;
+          kc.held[chefColor] = null;
+          return { changed: true, effect: 'drop', col, row };
+        }
+        if (isEmptyCleanPlate(stationItem)) {
+          // Sink already has washed clean plates drying -> drop dirty plates in alongside them!
+          const alreadyClean = getPlateCount(stationItem);
+          kc.items[key] = makePlate({ dirty: true, count: addCnt, washedCount: alreadyClean });
+          kc.held[chefColor] = null;
+          kc.sinkWash[key] = 0;
+          return { changed: true, effect: 'drop', col, row };
+        }
       }
-      if (!held && stationItem && stationItem.kind === 'plate' && !stationItem.dirty) {
-        kc.held[chefColor] = stationItem;
-        delete kc.items[key];
-        delete kc.sinkWash[key];
-        return { changed: true, effect: 'pickup', col, row };
+
+      // Holding clean empty plate(s) + sink has washed clean plate(s) -> scoop them onto your clean stack!
+      if (held && isEmptyCleanPlate(held) && stationItem && stationItem.kind === 'plate') {
+        if (!stationItem.dirty) {
+          held.count = getPlateCount(held) + getPlateCount(stationItem);
+          delete kc.items[key];
+          delete kc.sinkWash[key];
+          return { changed: true, effect: 'pickup', col, row };
+        }
+        if (stationItem.dirty && stationItem.washedCount > 0) {
+          held.count = getPlateCount(held) + stationItem.washedCount;
+          delete stationItem.washedCount;
+          return { changed: true, effect: 'pickup', col, row };
+        }
+      }
+
+      // Empty hands -> grab 1 sparkling clean plate off the washed stack (even while remaining dirty plates soak!)
+      if (!held && stationItem && stationItem.kind === 'plate') {
+        if (!stationItem.dirty) {
+          const cnt = getPlateCount(stationItem);
+          if (cnt > 1) {
+            stationItem.count = cnt - 1;
+            kc.held[chefColor] = makePlate({ dirty: false, count: 1 });
+          } else {
+            kc.held[chefColor] = stationItem;
+            delete kc.items[key];
+            delete kc.sinkWash[key];
+          }
+          return { changed: true, effect: 'pickup', col, row };
+        }
+        if (stationItem.dirty && stationItem.washedCount > 0) {
+          stationItem.washedCount -= 1;
+          if (stationItem.washedCount <= 0) delete stationItem.washedCount;
+          kc.held[chefColor] = makePlate({ dirty: false, count: 1 });
+          return { changed: true, effect: 'pickup', col, row };
+        }
       }
       return { changed: false };
     }
@@ -714,11 +1279,12 @@
           return { changed: true, effect: 'sizzle', col, row };
         }
       }
-      // Scoop finished soup straight onto held clean empty plate!
+      // Scoop finished soup straight onto held single clean empty plate!
       if (
         held &&
         held.kind === 'plate' &&
         !held.dirty &&
+        getPlateCount(held) === 1 &&
         held.contents.length === 0 &&
         stationItem.state === 'cooked' &&
         stationItem.ingredients.length === 2
@@ -754,8 +1320,15 @@
           return { changed: true, effect: 'sizzle', col, row };
         }
       }
-      // Scoop cooked patty/shrimp directly onto held clean plate!
-      if (held && held.kind === 'plate' && !held.dirty && stationItem.state === 'cooked' && stationItem.ingredient) {
+      // Scoop cooked patty/shrimp directly onto held single clean plate!
+      if (
+        held &&
+        held.kind === 'plate' &&
+        !held.dirty &&
+        getPlateCount(held) === 1 &&
+        stationItem.state === 'cooked' &&
+        stationItem.ingredient
+      ) {
         const foodKey = `cooked:${stationItem.ingredient}`;
         if (canCombineIntoPlate(held.contents, foodKey, lvl.recipes)) {
           held.contents.push(foodKey);
@@ -776,7 +1349,7 @@
 
     // 8. HOLDING A POT OR PAN facing a plate or chopped food on counter/board!
     if (held && held.kind === 'pot') {
-      // Pour cooked soup from held pot directly onto clean empty plate on counter!
+      // Pour cooked soup from held pot directly onto clean empty plate (or top of clean plate stack!)
       if (
         stationItem &&
         stationItem.kind === 'plate' &&
@@ -787,6 +1360,7 @@
       ) {
         const sk = soupKeyFromIngredients(held.ingredients);
         if (canCombineIntoPlate(stationItem.contents, sk, lvl.recipes)) {
+          peelTopForPlating(stationItem);
           stationItem.contents.push(sk);
           held.ingredients = [];
           held.cookSec = 0;
@@ -818,7 +1392,7 @@
     }
 
     if (held && held.kind === 'pan') {
-      // Slide cooked patty/shrimp from held pan directly onto compatible clean plate on counter!
+      // Slide cooked patty/shrimp from held pan directly onto compatible clean plate (or top of clean stack!)
       if (
         stationItem &&
         stationItem.kind === 'plate' &&
@@ -828,6 +1402,7 @@
       ) {
         const foodKey = `cooked:${held.ingredient}`;
         if (canCombineIntoPlate(stationItem.contents, foodKey, lvl.recipes)) {
+          peelTopForPlating(stationItem);
           stationItem.contents.push(foodKey);
           held.ingredient = null;
           held.cookSec = 0;
@@ -853,19 +1428,46 @@
       }
     }
 
-    // 9. CUTTING BOARD, COUNTER, OR PLATE RACK
-    // Case A: Combining held food onto a plate sitting on the counter/cutting board
+    // 9. CUTTING BOARD, COUNTER, OR PLATE RACK (supports clean & dirty plate stacking!)
+    // Case A0: Stacking clean empty plates onto clean empty plates on counter/rack!
+    if (held && isEmptyCleanPlate(held) && stationItem && isEmptyCleanPlate(stationItem)) {
+      stationItem.count = getPlateCount(stationItem) + getPlateCount(held);
+      kc.held[chefColor] = null;
+      return { changed: true, effect: 'drop', col, row };
+    }
+
+    // Case A1: Holding dirty plate(s) + more dirty plate(s) on rack/counter -> scoop them into one dirty stack!
+    if (held && isDirtyPlate(held) && stationItem && isDirtyPlate(stationItem)) {
+      held.count = getPlateCount(held) + getPlateCount(stationItem);
+      delete kc.items[key];
+      if (cell.type === 'plate_rack' && kc.dirtyPlateStack > 0) {
+        const extra = kc.dirtyPlateStack;
+        kc.dirtyPlateStack = 0;
+        held.count += extra;
+      }
+      return { changed: true, effect: 'pickup', col, row };
+    }
+
+    // Case A: Combining held food onto a clean plate (or top of a clean plate stack) on counter/rack
     if (held && held.kind === 'food' && stationItem && stationItem.kind === 'plate' && !stationItem.dirty) {
       const fKey = toPlateItemKey(held);
       if (fKey && canCombineIntoPlate(stationItem.contents, fKey, lvl.recipes)) {
+        peelTopForPlating(stationItem);
         stationItem.contents.push(fKey);
         kc.held[chefColor] = null;
         return { changed: true, effect: 'drop', col, row };
       }
     }
 
-    // Case B: Combining food sitting on counter/cutting board onto a held clean plate!
-    if (held && held.kind === 'plate' && !held.dirty && stationItem && stationItem.kind === 'food') {
+    // Case B: Combining food sitting on counter/cutting board onto a held single clean plate!
+    if (
+      held &&
+      held.kind === 'plate' &&
+      !held.dirty &&
+      getPlateCount(held) === 1 &&
+      stationItem &&
+      stationItem.kind === 'food'
+    ) {
       const fKey = toPlateItemKey(stationItem);
       if (fKey && canCombineIntoPlate(held.contents, fKey, lvl.recipes)) {
         held.contents.push(fKey);
@@ -874,10 +1476,10 @@
       }
     }
 
-    // Case C: Combining two clean plates (transfer contents from one to another)
+    // Case C: Combining two single clean plated dishes (transfer contents from one to another)
     if (
-      held && held.kind === 'plate' && !held.dirty &&
-      stationItem && stationItem.kind === 'plate' && !stationItem.dirty &&
+      held && held.kind === 'plate' && !held.dirty && getPlateCount(held) === 1 &&
+      stationItem && stationItem.kind === 'plate' && !stationItem.dirty && getPlateCount(stationItem) === 1 &&
       held.contents.length > 0 && stationItem.contents.length > 0
     ) {
       let ok = true;
@@ -899,16 +1501,33 @@
 
     // Case D: Pick up from counter / cutting board / plate rack
     if (!held && stationItem) {
+      // Plated dish sitting atop stacked clean plates -> pick up finished dish & reveal clean stack beneath!
+      if (stationItem.kind === 'plate' && stationItem.underClean > 0) {
+        const rest = stationItem.underClean;
+        delete stationItem.underClean;
+        kc.held[chefColor] = stationItem;
+        kc.items[key] = makePlate({ dirty: false, count: rest });
+        return { changed: true, effect: 'pickup', col, row };
+      }
+      // Clean empty plate stack -> peel 1 clean plate off the top so chef can plate immediately!
+      if (isEmptyCleanPlate(stationItem) && getPlateCount(stationItem) > 1) {
+        stationItem.count = getPlateCount(stationItem) - 1;
+        kc.held[chefColor] = makePlate({ dirty: false, count: 1 });
+        return { changed: true, effect: 'pickup', col, row };
+      }
+      // Dirty plate stack picks up the ENTIRE stack at once for effortless single-trip washing!
       kc.held[chefColor] = stationItem;
       delete kc.items[key];
-      // If picking up from plate rack and there are queued stacked plates, surface next one
+      // If picking up from plate rack and there are queued stacked plates, surface them cleanly
       if (cell.type === 'plate_rack') {
         if (kc.plateStack > 0) {
-          kc.plateStack -= 1;
-          kc.items[key] = { kind: 'plate', contents: [], dirty: false };
+          const cnt = kc.plateStack;
+          kc.plateStack = 0;
+          kc.items[key] = makePlate({ dirty: false, count: cnt });
         } else if (kc.dirtyPlateStack > 0) {
-          kc.dirtyPlateStack -= 1;
-          kc.items[key] = { kind: 'plate', contents: [], dirty: true };
+          const cnt = kc.dirtyPlateStack;
+          kc.dirtyPlateStack = 0;
+          kc.items[key] = makePlate({ dirty: true, count: cnt });
         }
       }
       return { changed: true, effect: 'pickup', col, row };
@@ -957,19 +1576,37 @@
       };
     }
 
-    // 2. Washing dirty plate in Wash Sink
+    // 2. Washing dirty plate(s) in Wash Sink — supports stacked batch continuous dishwashing!
     if (cell.type === 'sink' && stationItem.kind === 'plate' && stationItem.dirty) {
       const prev = kc.sinkWash[key] || 0;
       const next = Math.min(WASH_TIME, prev + workDeltaSec);
       kc.sinkWash[key] = next;
       const finished = next >= WASH_TIME - 0.001;
       if (finished) {
-        stationItem.dirty = false;
-        delete kc.sinkWash[key];
+        const remainingDirty = getPlateCount(stationItem) - 1;
+        const washedNow = (stationItem.washedCount || 0) + 1;
+        if (remainingDirty > 0) {
+          stationItem.count = remainingDirty;
+          stationItem.washedCount = washedNow;
+          kc.sinkWash[key] = 0;
+        } else {
+          stationItem.dirty = false;
+          stationItem.count = washedNow;
+          delete stationItem.washedCount;
+          delete kc.sinkWash[key];
+        }
+        return {
+          changed: true,
+          effect: 'wash_done',
+          remainingDirty,
+          washedCount: washedNow,
+          col,
+          row,
+        };
       }
       return {
         changed: true,
-        effect: finished ? 'wash_done' : 'wash',
+        effect: 'wash',
         col,
         row,
       };
@@ -1095,7 +1732,7 @@
           MIN_COS,
           -16
         );
-      } else if (canPlateAcceptFood(otherHeld, held, lvl.recipes)) {
+      } else if (getPlateCount(otherHeld) === 1 && canPlateAcceptFood(otherHeld, held, lvl.recipes)) {
         considerMagnet(
           {
             effect: 'throw_plate',
@@ -1249,7 +1886,10 @@
         target.state = 'cooking';
       } else if (target.kind === 'plate') {
         const fKey = toPlateItemKey(held);
-        if (fKey) target.contents.push(fKey);
+        if (fKey) {
+          peelTopForPlating(target);
+          target.contents.push(fKey);
+        }
       }
     };
 
@@ -1348,22 +1988,36 @@
       }
     }
 
-    // 3. Advance plate return queue
+    // 3. Advance plate return queue — visibly stack returned plates onto matching racks!
     for (let i = kc.plateReturnQueue.length - 1; i >= 0; i--) {
       kc.plateReturnQueue[i].remaining -= dt;
       if (kc.plateReturnQueue[i].remaining <= 0) {
         kc.plateReturnQueue.splice(i, 1);
+        const isDirty = Boolean(lvl.dirtyPlates);
         let placed = false;
+        // First try stacking onto a rack already holding matching empty clean/dirty plates
         for (const rack of parsed.plateRacks) {
           const rKey = tileKey(rack.col, rack.row);
-          if (!kc.items[rKey]) {
-            kc.items[rKey] = { kind: 'plate', contents: [], dirty: Boolean(lvl.dirtyPlates) };
+          const existing = kc.items[rKey];
+          if (existing && (isDirty ? isDirtyPlate(existing) : isEmptyCleanPlate(existing))) {
+            existing.count = getPlateCount(existing) + 1;
             placed = true;
             break;
           }
         }
+        // Otherwise place onto an empty plate rack
         if (!placed) {
-          if (lvl.dirtyPlates) kc.dirtyPlateStack = (kc.dirtyPlateStack || 0) + 1;
+          for (const rack of parsed.plateRacks) {
+            const rKey = tileKey(rack.col, rack.row);
+            if (!kc.items[rKey]) {
+              kc.items[rKey] = makePlate({ dirty: isDirty, count: 1 });
+              placed = true;
+              break;
+            }
+          }
+        }
+        if (!placed) {
+          if (isDirty) kc.dirtyPlateStack = (kc.dirtyPlateStack || 0) + 1;
           else kc.plateStack += 1;
         }
       }

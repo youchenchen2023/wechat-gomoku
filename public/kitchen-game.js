@@ -604,6 +604,11 @@
           onion: '#e8c47a',
           meat: '#c74b42',
           shrimp: '#ff8a6b',
+          mushroom: '#e8d6b8',
+          cheese: '#ffd43b',
+          salmon: '#ff8a61',
+          rice: '#fffaf0',
+          egg: '#ffe052',
         };
         this._spawnParticles(pos.x, pos.y - 4, colMap[info.ingredient] || '#ffe08a', kind === 'chop_done' ? 14 : 7, 110);
         if (kind === 'chop_done') {
@@ -1919,7 +1924,13 @@
       } else if (item.kind === 'pan') {
         this._drawPan(ctx, item, x, y, t);
       } else if (item.kind === 'plate') {
-        this._drawPlate(ctx, item, x, y - 1, 1.0);
+        if (item.dirty && item.washedCount > 0) {
+          // Wash sink holding BOTH dirty stack soaking on left AND washed clean drying stack on right!
+          this._drawPlate(ctx, { kind: 'plate', contents: [], dirty: true, count: item.count || 1 }, x - 11, y + 1, 0.78);
+          this._drawPlate(ctx, { kind: 'plate', contents: [], dirty: false, count: item.washedCount }, x + 13, y - 4, 0.78);
+        } else {
+          this._drawPlate(ctx, item, x, y - 1, 1.0);
+        }
         // Wash progress bar if washing in sink
         const washSec = this.state.sinkWash[key];
         if (item.dirty && washSec > 0) {
@@ -2017,7 +2028,22 @@
       } else if (pot.ingredients.length > 0) {
         const hasTomato = pot.ingredients.includes('tomato');
         const hasShrimp = pot.ingredients.includes('shrimp');
-        broth = hasShrimp ? '#f2784b' : hasTomato ? '#df4a33' : '#dca852';
+        const hasMushroom = pot.ingredients.includes('mushroom');
+        const hasEgg = pot.ingredients.includes('egg');
+        const hasSalmon = pot.ingredients.includes('salmon');
+        broth = hasSalmon
+          ? '#f08654'
+          : hasEgg && hasTomato
+            ? '#f06a38'
+            : hasShrimp && hasMushroom
+              ? '#eb8149'
+              : hasShrimp
+                ? '#f2784b'
+                : hasTomato
+                  ? '#df4a33'
+                  : hasMushroom
+                    ? '#e6d3b0'
+                    : '#dca852';
       }
       ctx.fillStyle = '#3a2216';
       ctx.beginPath();
@@ -2164,35 +2190,49 @@
 
       const rx = 20.5;
       const ry = 14;
+      const stackCount = Math.max(1, Number(plate.count) || 1);
+      const underClean = Math.max(0, Number(plate.underClean) || 0);
+      const extraUnder = underClean > 0 ? Math.min(4, underClean) : Math.min(4, stackCount - 1);
+      const stepY = 4.2;
 
-      // Soft drop shadow
+      // Soft drop shadow at bottom of stack
       ctx.fillStyle = 'rgba(32, 18, 8, 0.28)';
       ctx.beginPath();
       ctx.ellipse(1.5, 5, rx, ry - 1, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3D Porcelain Plate Lower Rim Thickness
-      ctx.fillStyle = plate.dirty ? '#8c8067' : '#ccc5b6';
-      ctx.beginPath();
-      ctx.ellipse(0, 3, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Draw stacked lower 3D porcelain plates visibly ascending!
+      const drawBlankDisc = (oy, isDirtyDisc) => {
+        ctx.fillStyle = isDirtyDisc ? '#8c8067' : '#ccc5b6';
+        ctx.beginPath();
+        ctx.ellipse(0, oy + 3, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const g = ctx.createLinearGradient(-rx, oy - ry, rx, oy + ry);
+        if (isDirtyDisc) {
+          g.addColorStop(0, '#c4bba6');
+          g.addColorStop(1, '#a69a82');
+        } else {
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(1, '#f0eadd');
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(0, oy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = isDirtyDisc ? '#7d7259' : '#d2cab9';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      };
 
-      // Top Glazed Porcelain Surface
-      const plGrad = ctx.createLinearGradient(-rx, -ry, rx, ry);
-      if (plate.dirty) {
-        plGrad.addColorStop(0, '#c4bba6');
-        plGrad.addColorStop(1, '#a69a82');
-      } else {
-        plGrad.addColorStop(0, '#ffffff');
-        plGrad.addColorStop(1, '#f0eadd');
+      for (let i = 0; i < extraUnder; i++) {
+        drawBlankDisc(-i * stepY, underClean > 0 ? false : Boolean(plate.dirty));
       }
-      ctx.fillStyle = plGrad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = plate.dirty ? '#7d7259' : '#d2cab9';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+
+      const topOffsetY = -extraUnder * stepY;
+      ctx.translate(0, topOffsetY);
+
+      // Top plate body
+      drawBlankDisc(0, Boolean(plate.dirty));
 
       // Inner recessed plate well
       ctx.strokeStyle = plate.dirty ? '#94896f' : '#e4ddd0';
@@ -2208,6 +2248,9 @@
         ctx.ellipse(-5, -1, 4.5, 2.8, -0.3, 0, Math.PI * 2);
         ctx.ellipse(5, 3, 3.8, 2.4, 0.2, 0, Math.PI * 2);
         ctx.fill();
+        if (stackCount > 1) {
+          this._drawTinyBadge(ctx, 16, -10, `×${stackCount}`, '#8c5b2e');
+        }
         ctx.restore();
         return;
       }
@@ -2217,10 +2260,33 @@
       if (soupKey) {
         const isShrimp = soupKey.includes('shrimp');
         const isTomato = soupKey.includes('tomato');
-        ctx.fillStyle = isShrimp ? '#f2784b' : isTomato ? '#df4a34' : '#dba752';
+        const isMushroom = soupKey.includes('mushroom');
+        const isEgg = soupKey.includes('egg');
+        const isSalmon = soupKey.includes('salmon');
+        ctx.fillStyle = isSalmon
+          ? '#f08654'
+          : isEgg && isTomato
+            ? '#f06a38'
+            : isShrimp && isMushroom
+              ? '#eb8149'
+              : isShrimp
+                ? '#f2784b'
+                : isTomato
+                  ? '#df4a34'
+                  : isMushroom
+                    ? '#e6d3b0'
+                    : '#dba752';
         ctx.beginPath();
         ctx.ellipse(0, 0.5, 13.5, 8.8, 0, 0, Math.PI * 2);
         ctx.fill();
+        if (isEgg) {
+          // Cute golden egg ribbons floating in Tomato Egg Soup!
+          ctx.fillStyle = '#ffe56b';
+          ctx.beginPath();
+          ctx.ellipse(-5, 2, 4.2, 1.8, -0.3, 0, Math.PI * 2);
+          ctx.ellipse(5, -2, 3.8, 1.6, 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
         // Cream swirl & fresh basil garnish
         ctx.strokeStyle = 'rgba(255, 248, 224, 0.72)';
         ctx.lineWidth = 1.6;
@@ -2232,7 +2298,7 @@
         ctx.ellipse(1, -1, 4.5, 2.2, -0.4, 0, Math.PI * 2);
         ctx.fill();
       } else if (items.includes('raw:bun')) {
-        // Tall 3D Stacked Gourmet Burger!
+        // Tall 3D Stacked Gourmet Burger (melty cheese + sunny-side egg layers!)
         let layerY = 3;
         // Bottom bun
         ctx.fillStyle = '#c9863c';
@@ -2265,7 +2331,36 @@
           ctx.beginPath();
           ctx.ellipse(0, layerY - 0.5, 13.5, 5.2, 0, 0, Math.PI * 2);
           ctx.fill();
-          layerY -= 4.8;
+          layerY -= 4.5;
+        }
+        if (items.includes('chopped:cheese')) {
+          // Melty golden cheddar cheese slice draped over patty!
+          ctx.fillStyle = '#e6a017';
+          ctx.beginPath();
+          ctx.moveTo(-14, layerY + 2);
+          ctx.lineTo(0, layerY + 5.5);
+          ctx.lineTo(14, layerY + 2);
+          ctx.lineTo(12, layerY - 2.5);
+          ctx.lineTo(-12, layerY - 2.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#ffd638';
+          ctx.beginPath();
+          ctx.ellipse(0, layerY - 1, 13.5, 4.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+          layerY -= 3.8;
+        }
+        if (items.includes('cooked:egg')) {
+          // Golden sunny-side fried egg peeking out!
+          ctx.fillStyle = '#fffdf7';
+          ctx.beginPath();
+          ctx.ellipse(0, layerY, 13, 4.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffbe26';
+          ctx.beginPath();
+          ctx.ellipse(1, layerY - 1, 5.5, 3.0, 0, 0, Math.PI * 2);
+          ctx.fill();
+          layerY -= 3.8;
         }
         if (items.includes('chopped:tomato')) {
           ctx.fillStyle = '#d93728';
@@ -2289,6 +2384,31 @@
         ctx.fillRect(-5, layerY - 6, 2.2, 1.8);
         ctx.fillRect(1, layerY - 8, 2.2, 1.8);
         ctx.fillRect(5, layerY - 4.5, 2.2, 1.8);
+      } else if (items.includes('raw:rice')) {
+        // Adorable 3D Sushi / Donburi Rice Mound + Toppings!
+        ctx.fillStyle = '#e2dbd0';
+        ctx.beginPath();
+        ctx.ellipse(0, 3, 13.5, 8.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const rGrad = ctx.createRadialGradient(-3, -4, 1.5, 0, 0, 14);
+        rGrad.addColorStop(0, '#ffffff');
+        rGrad.addColorStop(1, '#ede8de');
+        ctx.fillStyle = rGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0.5, 13.2, 8.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Cute little nori seaweed strip for sushi vibes
+        if (items.includes('chopped:salmon') || items.includes('cooked:shrimp')) {
+          ctx.fillStyle = '#233326';
+          ctx.fillRect(-3.2, -7, 6.4, 14.5);
+        }
+        const toppings = items.filter((k) => k !== 'raw:rice');
+        toppings.forEach((keyStr, idx) => {
+          const [st, ing] = keyStr.split(':');
+          const ox = toppings.length === 1 ? 0 : (idx === 0 ? -4.5 : 4.5);
+          const oy = toppings.length === 1 ? -3.5 : (idx % 2 === 0 ? -4.5 : -1.5);
+          this._drawIngredientArt(ctx, ing, st, ox, oy, 0.72);
+        });
       } else {
         // Draw each plated ingredient cleanly fanned on the 3D plate
         items.forEach((keyStr, idx) => {
@@ -2299,9 +2419,11 @@
         });
       }
 
-      // Golden sparkle badge if matches a complete valid recipe!
+      // Golden sparkle badge if matches a complete valid recipe, or stack count badge (×2/×3)!
       if (KC.matchRecipe(items)) {
         this._drawTinyBadge(ctx, 15, -13, '★', '#f0a824');
+      } else if (stackCount > 1) {
+        this._drawTinyBadge(ctx, 16, -10, `×${stackCount}`, '#2d93e0');
       }
 
       ctx.restore();
@@ -2498,6 +2620,245 @@
         ctx.beginPath();
         ctx.arc(-7, -3, 3.2, 0, Math.PI * 2);
         ctx.fill();
+      } else if (ing === 'mushroom') {
+        if (state === 'chopped' || state === 'cooked') {
+          const capCol = state === 'cooked' ? '#9e5c24' : '#d6be9c';
+          const gillCol = state === 'cooked' ? '#6b3b14' : '#9c7c58';
+          const stemCol = state === 'cooked' ? '#c98e4b' : '#f7ecda';
+          for (const [ox, oy, rot] of [[-5, 1, -0.3], [5, 2, 0.35], [0, -4, 0.05]]) {
+            ctx.save();
+            ctx.translate(ox, oy);
+            ctx.rotate(rot);
+            ctx.fillStyle = stemCol;
+            fillRoundRect(ctx, -2.5, 0, 5, 5.5, 1.5);
+            ctx.fill();
+            ctx.fillStyle = capCol;
+            ctx.beginPath();
+            ctx.arc(0, 0.5, 6.2, Math.PI, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = gillCol;
+            ctx.fillRect(-5, 0, 10, 1.4);
+            ctx.restore();
+          }
+        } else {
+          // 3D plump cream button mushroom!
+          ctx.fillStyle = '#e5d5bc';
+          fillRoundRect(ctx, -4.5, 1, 9, 9.5, 3.5);
+          ctx.fill();
+          ctx.fillStyle = '#9c7b56';
+          ctx.beginPath();
+          ctx.ellipse(0, 1.5, 10.5, 3.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          const mGrad = ctx.createRadialGradient(-4, -6, 1.5, 0, -2, 13);
+          mGrad.addColorStop(0, '#fffaf0');
+          mGrad.addColorStop(0.55, '#e8d4b5');
+          mGrad.addColorStop(1, '#b5946d');
+          ctx.fillStyle = mGrad;
+          ctx.beginPath();
+          ctx.arc(0, 1.2, 12.2, Math.PI, 0);
+          ctx.ellipse(0, 1.2, 12.2, 3.2, 0, 0, Math.PI);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(-4.5, -5, 3.2, 1.8, -0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (ing === 'cheese') {
+        if (state === 'chopped') {
+          // Stacked bright golden sliced cheddar squares!
+          for (const [ox, oy, ang] of [[-2, 2, -0.14], [2, -1, 0.12]]) {
+            ctx.save();
+            ctx.translate(ox, oy);
+            ctx.rotate(ang);
+            ctx.fillStyle = '#d99316';
+            fillRoundRect(ctx, -9.5, -5.5, 19, 13, 2.5);
+            ctx.fill();
+            ctx.fillStyle = '#ffd638';
+            fillRoundRect(ctx, -9.5, -7, 19, 12, 2.5);
+            ctx.fill();
+            ctx.fillStyle = '#e8a81c';
+            ctx.beginPath();
+            ctx.arc(-4, -1, 2.1, 0, Math.PI * 2);
+            ctx.arc(4, 1.5, 1.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        } else {
+          // 3D golden Swiss cheese wedge with holes!
+          ctx.fillStyle = '#d99416';
+          ctx.beginPath();
+          ctx.moveTo(-12, 1);
+          ctx.lineTo(12, 1);
+          ctx.lineTo(12, 8.5);
+          ctx.lineTo(-12, 8.5);
+          ctx.closePath();
+          ctx.fill();
+          const cGrad = ctx.createLinearGradient(-12, -9, 12, 4);
+          cGrad.addColorStop(0, '#ffea75');
+          cGrad.addColorStop(0.6, '#ffd238');
+          cGrad.addColorStop(1, '#edb01f');
+          ctx.fillStyle = cGrad;
+          ctx.beginPath();
+          ctx.moveTo(-12, 1);
+          ctx.lineTo(12, 1);
+          ctx.lineTo(5, -10);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#b57810';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          // Cute Swiss cheese holes
+          ctx.fillStyle = '#b8760d';
+          ctx.beginPath();
+          ctx.arc(-4, 4.8, 2.2, 0, Math.PI * 2);
+          ctx.arc(4.5, 5.2, 1.7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#e5a319';
+          ctx.beginPath();
+          ctx.ellipse(0, -3.5, 2.6, 1.7, 0, 0, Math.PI * 2);
+          ctx.ellipse(5, -1.2, 1.8, 1.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (ing === 'salmon') {
+        if (state === 'cooked') {
+          // Crispy golden-crust pan-seared salmon fillet!
+          ctx.fillStyle = '#a84824';
+          fillRoundRect(ctx, -12, -4, 24, 12.5, 4);
+          ctx.fill();
+          const sGrad = ctx.createLinearGradient(-12, -6, 12, 6);
+          sGrad.addColorStop(0, '#ff9c6e');
+          sGrad.addColorStop(0.55, '#e86a3a');
+          sGrad.addColorStop(1, '#bd4b22');
+          ctx.fillStyle = sGrad;
+          fillRoundRect(ctx, -12, -6.5, 24, 12, 4);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 224, 185, 0.55)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-6, -5);
+          ctx.lineTo(-2, 4);
+          ctx.moveTo(2, -5);
+          ctx.lineTo(6, 4);
+          ctx.stroke();
+        } else if (state === 'chopped') {
+          // Glossy coral sashimi slices with white marbling!
+          for (const [ox, oy, ang] of [[-4, 1.5, -0.25], [4.5, -1, 0.15]]) {
+            ctx.save();
+            ctx.translate(ox, oy);
+            ctx.rotate(ang);
+            ctx.fillStyle = '#d95734';
+            fillRoundRect(ctx, -8.5, -3.5, 17, 9, 3);
+            ctx.fill();
+            ctx.fillStyle = '#ff8459';
+            fillRoundRect(ctx, -8.5, -5, 17, 8.5, 3);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255, 236, 222, 0.75)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(-4, -4.5);
+            ctx.lineTo(-1, 3);
+            ctx.moveTo(2, -4.5);
+            ctx.lineTo(5, 3);
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else {
+          // Raw thick striped coral-orange salmon fillet block!
+          ctx.fillStyle = '#c44b28';
+          fillRoundRect(ctx, -12.5, -4, 25, 12.5, 5);
+          ctx.fill();
+          const sfGrad = ctx.createLinearGradient(-12, -7, 12, 6);
+          sfGrad.addColorStop(0, '#ffa07a');
+          sfGrad.addColorStop(0.5, '#ff7347');
+          sfGrad.addColorStop(1, '#d94e26');
+          ctx.fillStyle = sfGrad;
+          fillRoundRect(ctx, -12.5, -7, 25, 12.5, 5);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 240, 230, 0.72)';
+          ctx.lineWidth = 1.7;
+          ctx.beginPath();
+          ctx.moveTo(-7, -6);
+          ctx.lineTo(-3, 4.5);
+          ctx.moveTo(0, -6);
+          ctx.lineTo(4, 4.5);
+          ctx.moveTo(7, -6);
+          ctx.lineTo(10, 2.5);
+          ctx.stroke();
+        }
+      } else if (ing === 'rice') {
+        // Fluffy 3D white steamed rice mound / onigiri!
+        ctx.fillStyle = '#d9d1c5';
+        ctx.beginPath();
+        ctx.ellipse(0, 3.5, 12.5, 8.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const rGrad = ctx.createRadialGradient(-4, -5, 1.5, 0, 0, 13.5);
+        rGrad.addColorStop(0, '#ffffff');
+        rGrad.addColorStop(0.7, '#f7f4ee');
+        rGrad.addColorStop(1, '#dfd7ca');
+        ctx.fillStyle = rGrad;
+        ctx.beginPath();
+        ctx.arc(0, 1.5, 12, Math.PI, 0);
+        ctx.ellipse(0, 1.5, 12, 5.5, 0, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+        // Cute tiny nori wrap on bottom
+        ctx.fillStyle = '#243628';
+        fillRoundRect(ctx, -4.5, 1.5, 9, 5.8, 1.8);
+        ctx.fill();
+      } else if (ing === 'egg') {
+        if (state === 'cooked') {
+          // Iconic 3D glossy sunny-side-up fried egg!
+          ctx.fillStyle = '#e0d8c8';
+          ctx.beginPath();
+          ctx.ellipse(0, 3, 13.5, 9.5, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fffef9';
+          ctx.beginPath();
+          ctx.ellipse(0, 1, 13.5, 9.5, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+          const yGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0.5, 6.2);
+          yGrad.addColorStop(0, '#ffe866');
+          yGrad.addColorStop(0.55, '#ffb71c');
+          yGrad.addColorStop(1, '#d97a08');
+          ctx.fillStyle = yGrad;
+          ctx.beginPath();
+          ctx.arc(0.5, 0.5, 5.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+          ctx.beginPath();
+          ctx.ellipse(-1.6, -1.6, 2.0, 1.1, -0.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (state === 'chopped') {
+          // Cracked whisked golden egg liquid ready for pan/pot!
+          ctx.fillStyle = '#fff6d6';
+          ctx.beginPath();
+          ctx.ellipse(0, 1.5, 11.5, 8.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffcb38';
+          ctx.beginPath();
+          ctx.ellipse(0, 1, 8.5, 5.8, -0.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ff9d14';
+          ctx.beginPath();
+          ctx.arc(1, 0.5, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Smooth 3D cream-amber egg!
+          const eGrad = ctx.createRadialGradient(-3.5, -4, 1.5, 0, 1, 12.5);
+          eGrad.addColorStop(0, '#fff9ee');
+          eGrad.addColorStop(0.55, '#f2d3aa');
+          eGrad.addColorStop(1, '#c79862');
+          ctx.fillStyle = eGrad;
+          ctx.beginPath();
+          ctx.ellipse(0, 1, 9.2, 11.5, 0.15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.beginPath();
+          ctx.ellipse(-3, -3.5, 2.4, 1.4, -0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       ctx.restore();
