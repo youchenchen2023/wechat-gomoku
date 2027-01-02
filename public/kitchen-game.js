@@ -94,6 +94,7 @@
       this.soloMode = false;
       this.soloControlColor = 1;
       this.selfColor = 1;
+      this.avatars = KC.sanitizeAvatars(null);
       this.names = { 1: '乖巧茄子', 2: '高地小牛' };
 
       this.levelIndex = 0;
@@ -291,18 +292,22 @@
       this._soloFinishedNotified = false;
 
       if (serverKitchenState) {
+        if (serverKitchenState.avatars) {
+          this.avatars = KC.sanitizeAvatars(serverKitchenState.avatars);
+        }
         this.state = {
-          ...KC.createInitialKitchenState(idx),
+          ...KC.createInitialKitchenState(idx, [], {}, this.avatars),
           ...serverKitchenState,
           items: serverKitchenState.items || {},
           orders: serverKitchenState.orders || [],
           held: serverKitchenState.held || { 1: null, 2: null },
           sinkWash: serverKitchenState.sinkWash || {},
+          avatars: { ...this.avatars },
         };
       } else {
         const keepCompleted = this.state ? this.state.completedLevels : [];
         const keepStars = this.state ? this.state.bestStars : {};
-        this.state = KC.createInitialKitchenState(idx, keepCompleted, keepStars);
+        this.state = KC.createInitialKitchenState(idx, keepCompleted, keepStars, this.avatars);
       }
 
       if (this.state.roundStatus === 'finished' && prevStatus !== 'finished') {
@@ -325,10 +330,27 @@
       }
     }
 
-    applyServerMeta({ selfColor, names, kitchenState, resetChefs = false }) {
+    setAvatars(avatars) {
+      this.avatars = KC.sanitizeAvatars(avatars);
+      if (this.state) {
+        this.state.avatars = { ...this.avatars };
+      }
+    }
+
+    setAvatar(color, avatarId) {
+      const c = color === 2 ? 2 : 1;
+      this.avatars[c] = KC.sanitizeAvatarId(avatarId, KC.DEFAULT_AVATARS[c]);
+      if (this.state) {
+        this.state.avatars = { ...this.avatars };
+      }
+    }
+
+    applyServerMeta({ selfColor, names, avatars, kitchenState, resetChefs = false }) {
       if (selfColor) this.selfColor = selfColor;
+      if (avatars) this.setAvatars(avatars);
       if (names) this.names = { ...this.names, ...names };
       if (kitchenState) {
+        if (kitchenState.avatars) this.setAvatars(kitchenState.avatars);
         const needReset = resetChefs || kitchenState.levelIndex !== this.levelIndex;
         this.loadLevel(kitchenState.levelIndex, kitchenState, { resetChefs: needReset });
       }
@@ -336,6 +358,7 @@
 
     applyServerTick(msg) {
       if (!msg || !msg.kitchen || this.soloMode) return;
+      if (msg.kitchen.avatars) this.setAvatars(msg.kitchen.avatars);
       this.state = {
         ...this.state,
         ...msg.kitchen,
@@ -349,6 +372,7 @@
 
     applyServerEvent(msg) {
       if (!msg || !msg.kitchen || this.soloMode) return;
+      if (msg.kitchen.avatars) this.setAvatars(msg.kitchen.avatars);
       this.state = {
         ...this.state,
         ...msg.kitchen,
@@ -2540,17 +2564,21 @@
     }
 
     _drawChef(ctx, chef, heldItem, isControlled, t) {
-      if (chef.color === 2) {
+      const av = this.avatars?.[chef.color] || (chef.color === 1 ? 'eggplant' : 'calf');
+      if (av === 'calf') {
         this._drawHighlandCalfChef(ctx, chef, heldItem, isControlled, t);
-        return;
+      } else if (av === 'maltese') {
+        this._drawMalteseChef(ctx, chef, heldItem, isControlled, t);
+      } else if (av === 'retriever') {
+        this._drawRetrieverChef(ctx, chef, heldItem, isControlled, t);
+      } else {
+        this._drawEggplantChef(ctx, chef, heldItem, isControlled, t);
       }
-      this._drawEggplantChef(ctx, chef, heldItem, isControlled, t);
     }
 
     _drawEggplantChef(ctx, chef, heldItem, isControlled, t) {
-      const accent = '#e8523c';
-      const accentDark = '#a82c1b';
-      const accentLight = '#ff8a73';
+      const isRed = chef.color === 1;
+      const ringColor = isRed ? 'rgba(232, 82, 60, 0.85)' : 'rgba(45, 147, 224, 0.85)';
       const fx = Number.isFinite(chef.facingX) ? chef.facingX : 0;
       const fy = Number.isFinite(chef.facingY) ? chef.facingY : 1;
       const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3 + chef.color) * 0.9;
@@ -2569,10 +2597,10 @@
       ctx.ellipse(0, 16, 19.5, 9.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Active controlled luminous red underfoot ring
+      // Active controlled luminous underfoot ring
       if (isControlled) {
         const pulse = 1 + Math.sin(t * 6) * 0.05;
-        ctx.strokeStyle = 'rgba(232, 82, 60, 0.85)';
+        ctx.strokeStyle = ringColor;
         ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.ellipse(0, 15.5, 23 * pulse, 11.4 * pulse, 0, 0, Math.PI * 2);
@@ -2768,9 +2796,9 @@
     }
 
     _drawHighlandCalfChef(ctx, chef, heldItem, isControlled, t) {
-      const accent = '#2d93e0';
-      const accentDark = '#185d99';
-      const accentLight = '#73c7ff';
+      const isRed = chef.color === 1;
+      const accent = isRed ? '#e8523c' : '#2d93e0';
+      const ringColor = isRed ? 'rgba(232, 82, 60, 0.85)' : 'rgba(45, 147, 224, 0.85)';
       const fx = Number.isFinite(chef.facingX) ? chef.facingX : 0;
       const fy = Number.isFinite(chef.facingY) ? chef.facingY : 1;
       const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3 + chef.color) * 0.9;
@@ -2790,10 +2818,10 @@
       ctx.ellipse(0, 16, 20, 9.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Active controlled luminous blue underfoot ring
+      // Active controlled luminous underfoot ring
       if (isControlled) {
         const pulse = 1 + Math.sin(t * 6) * 0.05;
-        ctx.strokeStyle = 'rgba(45, 147, 224, 0.85)';
+        ctx.strokeStyle = ringColor;
         ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.ellipse(0, 15.5, 23.5 * pulse, 11.5 * pulse, 0, 0, Math.PI * 2);
@@ -3117,11 +3145,416 @@
       ctx.restore();
     }
 
+    // 线条小狗 · 小白狗 (Maltese) — bold hand-drawn ink outline, snow-white marshmallow body,
+    // perky bear ears, happy open-tongue 'w' smile, rosy paws & wagging white tail!
+    _drawMalteseChef(ctx, chef, heldItem, isControlled, t) {
+      const isRed = chef.color === 1;
+      const ringColor = isRed ? 'rgba(232, 82, 60, 0.85)' : 'rgba(45, 147, 224, 0.85)';
+      const fx = Number.isFinite(chef.facingX) ? chef.facingX : 0;
+      const fy = Number.isFinite(chef.facingY) ? chef.facingY : 1;
+      const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.5 : Math.sin(t * 3.4 + chef.color) * 1.0;
+      const stepStride = chef.moving ? Math.sin(chef.walkPhase) * 4.8 : 0;
+      const tailWag = Math.sin(t * 9.0 + (chef.moving ? chef.walkPhase * 0.6 : 0)) * 3.6;
+      const facingUp = fy < -0.35;
+
+      const hx = fx * 22;
+      const hy = fy * 13 - 5;
+      const ink = '#231f20';
+
+      ctx.save();
+      ctx.translate(chef.x, chef.y);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // 1. Soft Ground Contact Shadow
+      ctx.fillStyle = 'rgba(35, 20, 8, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, 16, 19, 9.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isControlled) {
+        const pulse = 1 + Math.sin(t * 6) * 0.05;
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 15.5, 23 * pulse, 11.4 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (heldItem && facingUp) {
+        this._drawHeldItem(ctx, heldItem, hx, hy - bob, t);
+      }
+
+      // 2. Cute Stubby White Marshmallow Feet with bold ink outline
+      for (const [side, offset] of [[-1, stepStride * 0.55], [1, -stepStride * 0.55]]) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(side * 6.8, 12.8 + offset, 4.8, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.translate(0, -bob);
+
+      // Helper: tiny wagging white tail
+      const drawWhiteTail = (tx, ty, dir) => {
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(tx + dir * 7, ty - 2 + tailWag * 0.6, tx + dir * 9.5, ty - 5 + tailWag);
+        ctx.quadraticCurveTo(tx + dir * 7.5, ty + 3 + tailWag * 0.4, tx, ty + 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      if (!facingUp) {
+        drawWhiteTail(fx >= 0 ? -12.5 : 12.5, 5.5, fx >= 0 ? -1 : 1);
+      }
+
+      // 3. Iconic Chubby Snow-White Maltese Body + Perky Round Bear Ears!
+      const bodyGrad = ctx.createRadialGradient(-4, -18, 2, 0, -6, 28);
+      bodyGrad.addColorStop(0, '#ffffff');
+      bodyGrad.addColorStop(0.78, '#fcfbfc');
+      bodyGrad.addColorStop(1, '#eae7ec');
+
+      // Perky little round ears (drawn as part of classic Maltese silhouette!)
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        ctx.ellipse(side * 10.6, -25.8, 4.6, 4.4, side * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Smooth seamless chubby marshmallow puppy body
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.35;
+      ctx.beginPath();
+      ctx.moveTo(0, -27.5);
+      ctx.bezierCurveTo(10.5, -27.5, 14.5, -21, 13.8, -12.5);
+      ctx.bezierCurveTo(16.2, -5.5, 17.0, 5.5, 13.2, 11.2);
+      ctx.bezierCurveTo(9.2, 14.2, -9.2, 14.2, -13.2, 11.2);
+      ctx.bezierCurveTo(-17.0, 5.5, -16.2, -5.5, -13.8, -12.5);
+      ctx.bezierCurveTo(-14.5, -21, -10.5, -27.5, 0, -27.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Seamless white bridge erasing inner ear overlap lines (pure 线条小狗 look!)
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(-7.8, -23.5, 4.2, 3.2, 0.3, 0, Math.PI * 2);
+      ctx.ellipse(7.8, -23.5, 4.2, 3.2, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (facingUp) {
+        drawWhiteTail(0, 6.5, 1);
+      }
+
+      // 4. Iconic Happy 线条小狗 Face (tiny dot eyes, 'w' smile, cute pink tongue!)
+      if (!facingUp) {
+        const ex = fx * 2.8;
+        const ey = fy * 1.6;
+
+        // Soft rosy cheek blushes
+        ctx.fillStyle = 'rgba(255, 142, 152, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(-8.2 + ex * 0.7, -14.2 + ey, 2.8, 1.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(8.2 + ex * 0.7, -14.2 + ey, 2.8, 1.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny crisp black dot eyes
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.arc(-4.6 + ex, -17.5 + ey, 1.7, 0, Math.PI * 2);
+        ctx.arc(4.6 + ex, -17.5 + ey, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny black dot nose
+        ctx.beginPath();
+        ctx.ellipse(ex * 0.9, -15.6 + ey, 1.65, 1.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Happy little open coral-pink tongue (just like the joyful Maltese in the photo!)
+        ctx.fillStyle = '#f26d78';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(ex * 0.9, -11.3 + ey, 2.4, 3.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp 'w' muzzle smile right over top of tongue
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-4.2 + ex * 0.9, -14.8 + ey, 8.4, 2.5);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.arc(-2.0 + ex * 0.9, -14.0 + ey, 2.0, 0.15, Math.PI - 0.1);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(2.0 + ex * 0.9, -14.0 + ey, 2.0, 0.1, Math.PI - 0.15);
+        ctx.stroke();
+      }
+
+      // 5. Cute Stubby White Arms / Paws (holding items or cheering playfully!)
+      if (heldItem) {
+        if (!facingUp) {
+          this._drawHeldItem(ctx, heldItem, hx, hy, t);
+        }
+        const perpX = -fy * 9.5;
+        const perpY = fx * 6.5;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.0;
+        for (const sign of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(hx * 0.65 + perpX * sign, hy * 0.65 + perpY * sign + 1, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.1;
+        for (const [side, offset] of [[-1, stepStride * 0.45], [1, -stepStride * 0.45]]) {
+          ctx.save();
+          ctx.translate(side * 16.0, -3.5 + offset);
+          ctx.rotate(side * -0.45);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 4.4, 3.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Tiny subtle coral-pink paw heart blush!
+          ctx.fillStyle = 'rgba(255, 134, 138, 0.55)';
+          ctx.beginPath();
+          ctx.arc(side * 1.4, 0, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // 线条小狗 · 小棕狗 / 小金毛 (Golden Retriever) — bold hand-drawn ink outline, warm honey-tan
+    // chubby body, floppy teardrop side ears, cute coral-red collar band & gentle sweet smile!
+    _drawRetrieverChef(ctx, chef, heldItem, isControlled, t) {
+      const isRed = chef.color === 1;
+      const ringColor = isRed ? 'rgba(232, 82, 60, 0.85)' : 'rgba(45, 147, 224, 0.85)';
+      const fx = Number.isFinite(chef.facingX) ? chef.facingX : 0;
+      const fy = Number.isFinite(chef.facingY) ? chef.facingY : 1;
+      const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3.1 + chef.color) * 0.9;
+      const stepStride = chef.moving ? Math.sin(chef.walkPhase) * 4.5 : 0;
+      const tailWag = Math.sin(t * 8.2 + (chef.moving ? chef.walkPhase * 0.55 : 0)) * 3.5;
+      const facingUp = fy < -0.35;
+
+      const hx = fx * 22;
+      const hy = fy * 13 - 5;
+      const ink = '#231f20';
+
+      ctx.save();
+      ctx.translate(chef.x, chef.y);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // 1. Soft Ground Contact Shadow
+      ctx.fillStyle = 'rgba(35, 20, 8, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, 16, 19.5, 9.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isControlled) {
+        const pulse = 1 + Math.sin(t * 6) * 0.05;
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 15.5, 23 * pulse, 11.4 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (heldItem && facingUp) {
+        this._drawHeldItem(ctx, heldItem, hx, hy - bob, t);
+      }
+
+      // 2. Cute Chubby Honey-Tan Feet with bold ink outline
+      for (const [side, offset] of [[-1, stepStride * 0.55], [1, -stepStride * 0.55]]) {
+        ctx.fillStyle = '#e5be7e';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(side * 6.8, 12.8 + offset, 4.9, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.translate(0, -bob);
+
+      // Helper: wagging little tan puppy tail
+      const drawTanTail = (tx, ty, dir) => {
+        ctx.save();
+        ctx.fillStyle = '#e5be7e';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(tx + dir * 7.5, ty + 1 + tailWag * 0.5, tx + dir * 10, ty - 3.5 + tailWag);
+        ctx.quadraticCurveTo(tx + dir * 7.5, ty + 4.5 + tailWag * 0.4, tx, ty + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      if (!facingUp) {
+        drawTanTail(fx >= 0 ? -13 : 13, 5.5, fx >= 0 ? -1 : 1);
+      }
+
+      // 3. Chubby Warm Honey-Tan / Light Caramel Retriever Body
+      const bodyGrad = ctx.createRadialGradient(-4.5, -18, 2.5, 0, -5, 28);
+      bodyGrad.addColorStop(0, '#f3d7a0');
+      bodyGrad.addColorStop(0.55, '#e3bc7a');
+      bodyGrad.addColorStop(1, '#c99b56');
+
+      const bodyPath = () => {
+        ctx.beginPath();
+        ctx.moveTo(0, -29);
+        ctx.bezierCurveTo(11.5, -29, 15.2, -21, 14.2, -11.5);
+        ctx.bezierCurveTo(16.8, -4, 17.5, 6.2, 13.5, 11.6);
+        ctx.bezierCurveTo(9.5, 14.4, -9.5, 14.4, -13.5, 11.6);
+        ctx.bezierCurveTo(-17.5, 6.2, -16.8, -4, -14.2, -11.5);
+        ctx.bezierCurveTo(-15.2, -21, -11.5, -29, 0, -29);
+        ctx.closePath();
+      };
+
+      ctx.fillStyle = bodyGrad;
+      bodyPath();
+      ctx.fill();
+
+      // Cute Coral-Red Collar Band curved gently around the neck (exact match to photo!)
+      ctx.save();
+      bodyPath();
+      ctx.clip();
+      ctx.strokeStyle = '#f26d63';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, -17.5, 16.5, 0.35, Math.PI - 0.35);
+      ctx.stroke();
+      ctx.restore();
+
+      // Bold hand-drawn charcoal ink body outline
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.35;
+      bodyPath();
+      ctx.stroke();
+
+      // 4. Iconic Floppy Teardrop Retriever Side Ears draping smoothly over sides of head!
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * 12.8, -16.8);
+        ctx.rotate(side * -0.18);
+        ctx.fillStyle = '#dfb570';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.25;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4.4, 7.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Smooth inner ear join blend at top
+        ctx.fillStyle = '#e3bc7a';
+        ctx.beginPath();
+        ctx.arc(side * -1.4, -4.5, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (facingUp) {
+        drawTanTail(0, 6.5, 1);
+      }
+
+      // 5. Sweet Gentle Retriever Face (tiny dot eyes, dark dot nose, calm 'w' smile!)
+      if (!facingUp) {
+        const ex = fx * 2.8;
+        const ey = fy * 1.5;
+
+        // Subtle warm apricot blush cheeks
+        ctx.fillStyle = 'rgba(242, 134, 114, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(-7.8 + ex * 0.7, -14.2 + ey, 2.6, 1.7, 0, 0, Math.PI * 2);
+        ctx.ellipse(7.8 + ex * 0.7, -14.2 + ey, 2.6, 1.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny dark dot eyes
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.arc(-4.6 + ex, -18.0 + ey, 1.7, 0, Math.PI * 2);
+        ctx.arc(4.6 + ex, -18.0 + ey, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny dark button nose
+        ctx.beginPath();
+        ctx.ellipse(ex * 0.95, -16.0 + ey, 1.8, 1.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Calm gentle sweet 'w' smile
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        ctx.arc(-2.1 + ex * 0.95, -14.3 + ey, 2.1, 0.15, Math.PI - 0.12);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(2.1 + ex * 0.95, -14.3 + ey, 2.1, 0.12, Math.PI - 0.15);
+        ctx.stroke();
+      }
+
+      // 6. Cute Chubby Tan Front Paws (gripping held items or resting gently!)
+      if (heldItem) {
+        if (!facingUp) {
+          this._drawHeldItem(ctx, heldItem, hx, hy, t);
+        }
+        const perpX = -fy * 9.5;
+        const perpY = fx * 6.5;
+        ctx.fillStyle = '#e5be7e';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.0;
+        for (const sign of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(hx * 0.65 + perpX * sign, hy * 0.65 + perpY * sign + 1, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = '#e5be7e';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.1;
+        for (const [side, offset] of [[-1, stepStride * 0.4], [1, -stepStride * 0.4]]) {
+          ctx.beginPath();
+          ctx.ellipse(side * 15.2, -1.0 + offset, 3.8, 3.2, side * 0.25, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
     _drawChefBadge(ctx, chef, isControlled, t) {
       const isRed = chef.color === 1;
       const accent = isRed ? '#e8523c' : '#2d93e0';
       const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3 + chef.color) * 0.9;
-      const label = (isControlled ? '▼ ' : '') + (this.names[chef.color] || (isRed ? '乖巧茄子' : '高地小牛'));
+      const avId = this.avatars?.[chef.color] || (isRed ? 'eggplant' : 'calf');
+      const avFallback = (KC.AVATARS && KC.AVATARS[avId]?.name) || (isRed ? '乖巧茄子' : '高地小牛');
+      const label = (isControlled ? '▼ ' : '') + (this.names[chef.color] || avFallback);
 
       ctx.save();
       ctx.translate(chef.x, chef.y - bob);

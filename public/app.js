@@ -128,6 +128,7 @@
     firewaterRuleSection: document.getElementById('firewater-rule-section'),
     kitchenRuleSection: document.getElementById('kitchen-rule-section'),
     kcLobbyLevels: document.getElementById('kc-lobby-levels'),
+    kcLobbyAvatars: document.getElementById('kc-lobby-avatars'),
     btnRuleRenju: document.getElementById('btn-rule-renju'),
     btnRuleFree: document.getElementById('btn-rule-free'),
     btnCheckersClassic: document.getElementById('btn-checkers-classic'),
@@ -173,11 +174,19 @@
     fwHudLevels: document.getElementById('fw-hud-levels'),
     btnFwHudRestart: document.getElementById('btn-fw-hud-restart'),
     btnFwBgm: document.getElementById('btn-fw-bgm'),
+    btnKcAvatar: document.getElementById('btn-kc-avatar'),
     btnFwLayout: document.getElementById('btn-fw-layout'),
     btnFwSidebar: document.getElementById('btn-fw-sidebar'),
     btnFwLandscape: document.getElementById('btn-fw-landscape'),
     btnFwFullscreen: document.getElementById('btn-fw-fullscreen'),
     arcadeLayoutBar: document.getElementById('arcade-layout-bar'),
+    kcAvatarBar: document.getElementById('kc-avatar-bar'),
+    kcAvPresets: document.getElementById('kc-av-presets'),
+    btnKcAvatarDone: document.getElementById('btn-kc-avatar-done'),
+    kcAvRow1: document.getElementById('kc-av-row-1'),
+    kcAvRow2: document.getElementById('kc-av-row-2'),
+    kcAvLabel1: document.getElementById('kc-av-label-1'),
+    kcAvLabel2: document.getElementById('kc-av-label-2'),
     btnPadSmaller: document.getElementById('btn-pad-smaller'),
     padScaleSlider: document.getElementById('pad-scale-slider'),
     btnPadLarger: document.getElementById('btn-pad-larger'),
@@ -294,6 +303,8 @@
     selectedRuleMode: 'renju',
     selectedCheckersRule: 'classic',
     selectedKitchenLevel: 0,
+    selectedKitchenAvatars: { 1: 'eggplant', 2: 'calf' },
+    kcAvatarPickerOpen: false,
     fwSoloTry: false,
     fwSoloCompleted: new Set(),
     kcSoloTry: false,
@@ -846,7 +857,13 @@
       case 'kc_roles_swapped':
         syncKitchenFromRoom(true);
         sound.playNotice();
-        showToast('双方已互换乖巧茄子 / 高地小牛！');
+        showToast('双方已互换萌厨角色位置！');
+        break;
+
+      case 'kc_avatar_changed':
+        syncKitchenFromRoom(false);
+        sound.playNotice();
+        showToast(`「${event.byNickname || '主厨'}」切换了萌厨形象！`);
         break;
 
       case 'kc_round_finished':
@@ -1090,6 +1107,21 @@
     }
   }
 
+  function getActiveKitchenAvatars() {
+    const KC = global.KitchenCore;
+    if (state.room && state.room.kitchen && state.room.kitchen.avatars) {
+      return KC.sanitizeAvatars(state.room.kitchen.avatars);
+    }
+    return KC.sanitizeAvatars(kitchenGame.avatars);
+  }
+
+  function getKitchenAvatarMeta(color) {
+    const KC = global.KitchenCore;
+    const avs = getActiveKitchenAvatars();
+    const id = avs[color === 2 ? 2 : 1];
+    return KC.AVATARS[id] || KC.AVATARS.eggplant;
+  }
+
   function syncKitchenFromRoom(resetChefs = false) {
     if (!state.room || !isKitchenRoom()) {
       kitchenGame.stop();
@@ -1097,7 +1129,12 @@
       return;
     }
     const { self } = getPlayers();
-    const names = { 1: '乖巧茄子', 2: '高地小牛' };
+    const avatars = getActiveKitchenAvatars();
+    const KC = global.KitchenCore;
+    const names = {
+      1: KC.AVATARS[avatars[1]].name,
+      2: KC.AVATARS[avatars[2]].name,
+    };
     for (const p of state.room.players) {
       names[p.color] = p.nickname;
     }
@@ -1107,6 +1144,7 @@
     kitchenGame.applyServerMeta({
       selfColor: self ? self.color : 1,
       names,
+      avatars,
       kitchenState: isSolo ? null : state.room.kitchen,
       resetChefs,
     });
@@ -1303,7 +1341,7 @@
       badgeEl.textContent = color === 1 ? '🔥' : '💧';
     } else if (gameType === 'kitchen') {
       badgeEl.className = `stone-badge ${color === 1 ? 'kc-red' : 'kc-blue'}`;
-      badgeEl.textContent = color === 1 ? '🍆' : '🐮';
+      badgeEl.textContent = getKitchenAvatarMeta(color).emoji;
     } else {
       badgeEl.className = `stone-badge ${color === 1 ? 'black' : 'white'}`;
       badgeEl.textContent = '';
@@ -1347,6 +1385,36 @@
 
     // Arcade HUD & Touch pads
     el.fwHud.classList.toggle('hidden', !arcadeMode);
+    if (el.btnKcAvatar) {
+      el.btnKcAvatar.classList.toggle('hidden', !kcMode);
+      el.btnKcAvatar.classList.toggle('active', kcMode && state.kcAvatarPickerOpen);
+    }
+    if (!kcMode && state.kcAvatarPickerOpen) {
+      state.kcAvatarPickerOpen = false;
+    }
+    if (el.kcAvatarBar) {
+      el.kcAvatarBar.classList.toggle('hidden', !(kcMode && state.kcAvatarPickerOpen));
+      if (kcMode && state.kcAvatarPickerOpen) {
+        const avs = getActiveKitchenAvatars();
+        const isWaiting = room.status === 'waiting';
+        const myColor = self ? self.color : 1;
+        if (el.kcAvRow1) el.kcAvRow1.classList.toggle('hidden', !isWaiting && myColor !== 1);
+        if (el.kcAvRow2) el.kcAvRow2.classList.toggle('hidden', !isWaiting && myColor !== 2);
+        if (el.kcAvLabel1) el.kcAvLabel1.textContent = isWaiting ? '红方' : '我的角色';
+        if (el.kcAvLabel2) el.kcAvLabel2.textContent = isWaiting ? '蓝方' : '我的角色';
+        el.kcAvatarBar.querySelectorAll('.kc-pair-btn').forEach((btn) => {
+          btn.classList.toggle('hidden', !isWaiting);
+          const match = btn.dataset.p1 === avs[1] && btn.dataset.p2 === avs[2];
+          btn.classList.toggle('active', match);
+        });
+        const titleEl = el.kcAvatarBar.querySelector('.kc-av-title');
+        if (titleEl) titleEl.textContent = isWaiting ? '一键套装' : '选择我的萌厨形象';
+        el.kcAvatarBar.querySelectorAll('.kc-av-btn').forEach((btn) => {
+          const c = Number(btn.dataset.color);
+          btn.classList.toggle('active', avs[c] === btn.dataset.avatar);
+        });
+      }
+    }
     el.fwTouchPad.classList.toggle('hidden', !fwMode);
     el.kcTouchPad.classList.toggle('hidden', !kcMode);
     el.btnFwSoloTry.classList.toggle('hidden', !arcadeMode);
@@ -1394,7 +1462,8 @@
       } else if (fwMode) {
         el.selfRole.textContent = `${self.color === 1 ? '火娃（踏熔岩 · 怕冰水）' : '冰娃（渡冰水 · 怕熔岩）'}`;
       } else if (kcMode) {
-        el.selfRole.textContent = `${self.color === 1 ? '乖巧紫茄子 · 双人协作营业' : '苏格兰高地小牛 · 双人协作营业'}`;
+        const selfAv = getKitchenAvatarMeta(self.color);
+        el.selfRole.textContent = `${selfAv.name} · 双人协作营业`;
       } else {
         const ruleShort = isRenju ? '赛事禁手' : '无禁手';
         el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
@@ -1420,7 +1489,8 @@
       } else if (fwMode) {
         el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 火娃' : '搭档 · 冰娃';
       } else if (kcMode) {
-        el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 乖巧茄子' : '搭档 · 高地小牛';
+        const oppAv = getKitchenAvatarMeta(opponent.color);
+        el.opponentRole.textContent = `搭档 · ${oppAv.name}`;
       } else {
         el.opponentRole.textContent = opponent.color === 1 ? '黑棋 · 先手' : '白棋 · 后手';
       }
@@ -1452,9 +1522,7 @@
               ? '搭档 · 冰娃'
               : '搭档 · 火娃'
             : kcMode
-              ? oppColor === 2
-                ? '搭档 · 高地小牛'
-                : '搭档 · 乖巧茄子'
+              ? `搭档 · ${getKitchenAvatarMeta(oppColor).name}`
               : oppColor === 2
                 ? '白棋 · 后手'
                 : '黑棋 · 先手';
@@ -1606,8 +1674,9 @@
       el.btnKcSoloSwitch.classList.toggle('hidden', !isSolo);
       if (isSolo) {
         const cur = kitchenGame.getControlledColor();
-        el.btnKcSoloSwitch.textContent =
-          cur === 1 ? '茄子 → 切小牛' : '小牛 → 切茄子';
+        const curAv = getKitchenAvatarMeta(cur).name;
+        const nextAv = getKitchenAvatarMeta(cur === 1 ? 2 : 1).name;
+        el.btnKcSoloSwitch.textContent = `${curAv} → 切${nextAv}`;
       }
 
       el.confirmMoveBar.classList.add('hidden');
@@ -2082,6 +2151,20 @@
     });
   }
 
+  if (el.kcLobbyAvatars) {
+    el.kcLobbyAvatars.addEventListener('click', (e) => {
+      const btn = e.target.closest('.kc-pair-pick');
+      if (!btn) return;
+      state.selectedKitchenAvatars = {
+        1: btn.dataset.p1 || 'eggplant',
+        2: btn.dataset.p2 || 'calf',
+      };
+      el.kcLobbyAvatars.querySelectorAll('.kc-pair-pick').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+    });
+  }
+
   el.btnCreateRoom.addEventListener('click', () => {
     const nickname = el.inputNickname.value.trim();
     saveNickname(nickname);
@@ -2095,6 +2178,7 @@
       gameType: state.selectedGameType,
       ruleMode,
       levelIndex: state.selectedGameType === 'kitchen' ? state.selectedKitchenLevel : undefined,
+      kitchenAvatars: state.selectedGameType === 'kitchen' ? state.selectedKitchenAvatars : undefined,
     });
   });
 
@@ -2576,8 +2660,55 @@
   bindDraggablePadGroup(el.fwDpad, 'left');
   bindDraggablePadGroup(el.btnFwJump, 'right');
 
+  if (el.btnKcAvatar) {
+    el.btnKcAvatar.addEventListener('click', () => {
+      if (!isKitchenRoom()) return;
+      if (state.padEditMode) setPadEditMode(false);
+      state.kcAvatarPickerOpen = !state.kcAvatarPickerOpen;
+      renderRoom();
+    });
+  }
+
+  if (el.btnKcAvatarDone) {
+    el.btnKcAvatarDone.addEventListener('click', () => {
+      state.kcAvatarPickerOpen = false;
+      renderRoom();
+    });
+  }
+
+  if (el.kcAvatarBar) {
+    el.kcAvatarBar.addEventListener('click', (e) => {
+      if (!isKitchenRoom() || !state.room) return;
+      const pairBtn = e.target.closest('.kc-pair-btn');
+      if (pairBtn) {
+        const pair = {
+          1: pairBtn.dataset.p1 || 'eggplant',
+          2: pairBtn.dataset.p2 || 'calf',
+        };
+        kitchenGame.setAvatars(pair);
+        if (state.room.kitchen) state.room.kitchen.avatars = { ...pair };
+        sendWS({ type: 'kc_set_avatar', avatars: pair });
+        renderRoom();
+        return;
+      }
+      const avBtn = e.target.closest('.kc-av-btn');
+      if (avBtn) {
+        const color = Number(avBtn.dataset.color) === 2 ? 2 : 1;
+        const avatarId = avBtn.dataset.avatar;
+        if (!avatarId) return;
+        kitchenGame.setAvatar(color, avatarId);
+        if (state.room.kitchen) {
+          state.room.kitchen.avatars = { ...kitchenGame.avatars };
+        }
+        sendWS({ type: 'kc_set_avatar', color, avatarId });
+        renderRoom();
+      }
+    });
+  }
+
   if (el.btnFwLayout) {
     el.btnFwLayout.addEventListener('click', () => {
+      if (state.kcAvatarPickerOpen) state.kcAvatarPickerOpen = false;
       setPadEditMode(!state.padEditMode);
     });
   }

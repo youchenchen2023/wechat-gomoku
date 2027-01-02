@@ -343,7 +343,26 @@
     };
   }
 
-  function createInitialKitchenState(levelIndex = 0, completedLevels = [], bestStars = {}) {
+  const AVATARS = {
+    eggplant: { id: 'eggplant', name: '乖巧茄子', emoji: '🍆' },
+    calf: { id: 'calf', name: '高地小牛', emoji: '🐮' },
+    maltese: { id: 'maltese', name: '小白狗', emoji: '🐶' },
+    retriever: { id: 'retriever', name: '小棕狗', emoji: '🐕' },
+  };
+  const DEFAULT_AVATARS = { 1: 'eggplant', 2: 'calf' };
+
+  function sanitizeAvatarId(id, fallback = 'eggplant') {
+    return typeof id === 'string' && AVATARS[id] ? id : fallback;
+  }
+
+  function sanitizeAvatars(av) {
+    return {
+      1: sanitizeAvatarId(av && av[1], DEFAULT_AVATARS[1]),
+      2: sanitizeAvatarId(av && av[2], DEFAULT_AVATARS[2]),
+    };
+  }
+
+  function createInitialKitchenState(levelIndex = 0, completedLevels = [], bestStars = {}, avatars = null) {
     const completed = Array.from(new Set(completedLevels)).sort((a, b) => a - b);
     const maxUnlockedLevel = computeMaxUnlockedLevel(completed);
     const idx = clampLevelIndex(levelIndex);
@@ -405,6 +424,7 @@
         2: { x: parsed.spawn2.x, y: parsed.spawn2.y, facingX: 0, facingY: 1, moving: false },
       },
       sinkWash: {}, // key -> progressSec
+      avatars: sanitizeAvatars(avatars),
       roundStats: null,
     };
   }
@@ -460,6 +480,7 @@
         2: cloneItem(kc.held[2]),
       },
       sinkWash: { ...kc.sinkWash },
+      avatars: sanitizeAvatars(kc.avatars),
       roundStats: kc.roundStats ? { ...kc.roundStats } : null,
     };
   }
@@ -1408,6 +1429,10 @@
     INGREDIENTS,
     RECIPES,
     LEVELS,
+    AVATARS,
+    DEFAULT_AVATARS,
+    sanitizeAvatarId,
+    sanitizeAvatars,
     clampLevelIndex,
     computeMaxUnlockedLevel,
     computeStars,

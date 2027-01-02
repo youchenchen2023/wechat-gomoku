@@ -662,16 +662,32 @@ test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serv
     assert.equal(thrown.kitchen.held[1], null);
     assert.equal(thrown.item.ingredient, 'tomato');
 
-    // 4. Role swap & restart
+    // 3.8 Free character avatar selection syncs live between both players & persists across level changes!
+    c1.send({ type: 'kc_set_avatar', avatarId: 'maltese' });
+    const av1 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_avatar_changed');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_avatar_changed');
+    assert.equal(av1.state.kitchen.avatars[1], 'maltese');
+
+    c2.send({ type: 'kc_set_avatar', avatarId: 'retriever' });
+    const av2 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_avatar_changed');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_avatar_changed');
+    assert.equal(av2.state.kitchen.avatars[1], 'maltese');
+    assert.equal(av2.state.kitchen.avatars[2], 'retriever');
+
+    // 4. Role swap & restart (avatars follow players on role swap and persist on restart!)
     c2.send({ type: 'kc_swap_roles' });
     const swapped = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_roles_swapped');
     await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_roles_swapped');
     assert.equal(swapped.state.players.find((p) => p.isSelf).color, 2);
+    assert.equal(swapped.state.kitchen.avatars[1], 'retriever');
+    assert.equal(swapped.state.kitchen.avatars[2], 'maltese');
 
     c1.send({ type: 'kc_restart' });
     const restarted = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_restarted');
     await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_restarted');
     assert.equal(restarted.state.kitchen.score, 0);
+    assert.equal(restarted.state.kitchen.avatars[1], 'retriever');
+    assert.equal(restarted.state.kitchen.avatars[2], 'maltese');
   } finally {
     if (c1) await c1.close();
     if (c2) await c2.close();

@@ -234,6 +234,9 @@ function createApp(options = {}) {
           case 'kc_swap_roles':
             roomManager.kcSwapRoles(ws);
             break;
+          case 'kc_set_avatar':
+            roomManager.kcSetAvatar(ws, msg);
+            break;
           case 'leave_room':
             roomManager.leaveRoom(ws);
             break;

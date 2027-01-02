@@ -328,9 +328,11 @@ class RoomManager {
     } else {
       ruleMode = normalizeRuleMode(payload.ruleMode);
     }
+    const initKitchenAvatars =
+      gameType === GAME_KITCHEN ? kitchen.sanitizeAvatars(payload.kitchenAvatars) : null;
     const defaultName =
       gameType === GAME_KITCHEN
-        ? '乖巧茄子'
+        ? kitchen.AVATARS[initKitchenAvatars[1]].name
         : gameType === GAME_FIREWATER
           ? '火娃'
           : gameType === GAME_XIANGQI || gameType === GAME_CHECKERS
@@ -370,7 +372,7 @@ class RoomManager {
       swappedThisRound: false,
       board: initialBoard,
       fw: gameType === GAME_FIREWATER ? firewater.createInitialFirewaterState(0) : null,
-      kc: gameType === GAME_KITCHEN ? kitchen.createInitialKitchenState(payload.levelIndex || 0) : null,
+      kc: gameType === GAME_KITCHEN ? kitchen.createInitialKitchenState(payload.levelIndex || 0, [], {}, initKitchenAvatars) : null,
       moves: [],
       turn: 1,
       inCheck: false,
@@ -454,9 +456,7 @@ class RoomManager {
     const newColor = host ? oppositeColor(host.color) : 1;
     const defaultName =
       room.gameType === GAME_KITCHEN
-        ? newColor === 2
-          ? '高地小牛'
-          : '乖巧茄子'
+        ? kitchen.AVATARS[kitchen.sanitizeAvatars(room.kc?.avatars)[newColor]].name
         : room.gameType === GAME_FIREWATER
           ? newColor === 2
             ? '冰娃'
@@ -1611,7 +1611,8 @@ class RoomManager {
     const idx = room.kc.levelIndex;
     const completed = room.kc.completedLevels;
     const stars = room.kc.bestStars;
-    room.kc = kitchen.createInitialKitchenState(idx, completed, stars);
+    const avatars = kitchen.sanitizeAvatars(room.kc.avatars);
+    room.kc = kitchen.createInitialKitchenState(idx, completed, stars, avatars);
 
     this._broadcastRoom(room, {
       kind: 'kc_restarted',
@@ -1628,7 +1629,8 @@ class RoomManager {
     const nextIdx = kitchen.clampLevelIndex(payload.levelIndex);
     const completed = room.kc.completedLevels;
     const stars = room.kc.bestStars;
-    room.kc = kitchen.createInitialKitchenState(nextIdx, completed, stars);
+    const avatars = kitchen.sanitizeAvatars(room.kc.avatars);
+    room.kc = kitchen.createInitialKitchenState(nextIdx, completed, stars, avatars);
     room.round = nextIdx + 1;
 
     this._broadcastRoom(room, {
@@ -1650,11 +1652,56 @@ class RoomManager {
     const idx = room.kc.levelIndex;
     const completed = room.kc.completedLevels;
     const stars = room.kc.bestStars;
-    room.kc = kitchen.createInitialKitchenState(idx, completed, stars);
+    const prevAv = kitchen.sanitizeAvatars(room.kc.avatars);
+    const swappedAv = { 1: prevAv[2], 2: prevAv[1] };
+    room.kc = kitchen.createInitialKitchenState(idx, completed, stars, swappedAv);
 
     this._broadcastRoom(room, {
       kind: 'kc_roles_swapped',
       byNickname: player.nickname,
+    });
+  }
+
+  kcSetAvatar(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_KITCHEN || !room.kc) return;
+
+    const defaultNames = new Set([
+      '红帽主厨',
+      '蓝帽副厨',
+      ...Object.values(kitchen.AVATARS).map((a) => a.name),
+    ]);
+    const nextAvatars = kitchen.sanitizeAvatars(room.kc.avatars);
+
+    if (payload.avatars && typeof payload.avatars === 'object' && room.status === 'waiting') {
+      nextAvatars[1] = kitchen.sanitizeAvatarId(payload.avatars[1], nextAvatars[1]);
+      nextAvatars[2] = kitchen.sanitizeAvatarId(payload.avatars[2], nextAvatars[2]);
+    } else if (typeof payload.avatarId === 'string') {
+      const canChooseAnySlot = room.status === 'waiting';
+      const targetColor =
+        canChooseAnySlot && (payload.color === 1 || payload.color === 2)
+          ? payload.color
+          : player.color;
+      nextAvatars[targetColor] = kitchen.sanitizeAvatarId(payload.avatarId, nextAvatars[targetColor]);
+    } else {
+      return;
+    }
+
+    room.kc.avatars = nextAvatars;
+    for (const p of room.players) {
+      if (defaultNames.has(p.nickname)) {
+        p.nickname = kitchen.AVATARS[nextAvatars[p.color]].name;
+      }
+    }
+    room.updatedAt = Date.now();
+
+    this._broadcastRoom(room, {
+      kind: 'kc_avatar_changed',
+      byColor: player.color,
+      byNickname: player.nickname,
+      avatars: { ...nextAvatars },
     });
   }
 

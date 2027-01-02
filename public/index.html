@@ -213,8 +213,12 @@
               <button class="fw-journey-step kc-lvl-pick" type="button" data-level="2">3. 默契传菜岛</button>
               <button class="fw-journey-step kc-lvl-pick" type="button" data-level="3">4. 星级海鲜坊</button>
             </div>
+            <div id="kc-lobby-avatars" class="kc-lobby-avatars">
+              <button class="fw-journey-step kc-pair-pick active" type="button" data-p1="eggplant" data-p2="calf">🍆🐮 乖巧茄子 &amp; 高地小牛</button>
+              <button class="fw-journey-step kc-pair-pick" type="button" data-p1="maltese" data-p2="retriever">🐶🐕 线条小狗 (白 &amp; 棕)</button>
+            </div>
             <div class="xiangqi-note fw-rule-note">
-              房主控乖巧紫茄子、搭档控苏格兰高地小牛！切菜、熬汤、煎肉、传菜、洗盘齐上阵，支持横屏摇杆与单人双厨试玩。
+              支持随时点顶部「选角」自由切换 4 位萌厨角色（乖巧茄子、高地小牛、线条小白狗、线条小棕狗），支持 2.5D 立体视角、磁吸扔菜进锅/进盘与双人联机！
             </div>
           </div>
 
@@ -341,6 +345,9 @@
             <button id="btn-fw-bgm" class="fw-fs-btn active" type="button" title="背景音乐开关">
               🎵
             </button>
+            <button id="btn-kc-avatar" class="fw-fs-btn hidden" type="button" title="自由选择萌厨角色">
+              选角
+            </button>
             <button id="btn-fw-layout" class="fw-fs-btn" type="button" title="自定义按键大小与拖动位置">
               按键
             </button>
@@ -369,6 +376,30 @@
           <div class="pad-edit-actions">
             <button id="btn-pad-reset" class="fw-fs-btn" type="button">重置</button>
             <button id="btn-pad-done" class="fw-fs-btn active" type="button">完成</button>
+          </div>
+        </div>
+
+        <!-- Kitchen Free Character Selector Popover -->
+        <div id="kc-avatar-bar" class="kc-avatar-bar hidden">
+          <div id="kc-av-presets" class="kc-av-presets">
+            <span class="kc-av-title">一键套装</span>
+            <button class="kc-pair-btn" type="button" data-p1="eggplant" data-p2="calf">🍆🐮 茄子+小牛</button>
+            <button class="kc-pair-btn" type="button" data-p1="maltese" data-p2="retriever">🐶🐕 线条小狗</button>
+            <button id="btn-kc-avatar-done" class="fw-fs-btn active" type="button">完成</button>
+          </div>
+          <div id="kc-av-row-1" class="kc-av-row">
+            <span id="kc-av-label-1" class="kc-av-slot kc-slot-red">红方</span>
+            <button class="kc-av-btn" type="button" data-color="1" data-avatar="eggplant">🍆 乖巧茄子</button>
+            <button class="kc-av-btn" type="button" data-color="1" data-avatar="calf">🐮 高地小牛</button>
+            <button class="kc-av-btn" type="button" data-color="1" data-avatar="maltese">🐶 小白狗</button>
+            <button class="kc-av-btn" type="button" data-color="1" data-avatar="retriever">🐕 小棕狗</button>
+          </div>
+          <div id="kc-av-row-2" class="kc-av-row">
+            <span id="kc-av-label-2" class="kc-av-slot kc-slot-blue">蓝方</span>
+            <button class="kc-av-btn" type="button" data-color="2" data-avatar="eggplant">🍆 乖巧茄子</button>
+            <button class="kc-av-btn" type="button" data-color="2" data-avatar="calf">🐮 高地小牛</button>
+            <button class="kc-av-btn" type="button" data-color="2" data-avatar="maltese">🐶 小白狗</button>
+            <button class="kc-av-btn" type="button" data-color="2" data-avatar="retriever">🐕 小棕狗</button>
           </div>
         </div>
 
