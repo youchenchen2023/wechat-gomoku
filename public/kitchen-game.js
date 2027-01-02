@@ -94,7 +94,7 @@
       this.soloMode = false;
       this.soloControlColor = 1;
       this.selfColor = 1;
-      this.names = { 1: '红帽主厨', 2: '蓝帽副厨' };
+      this.names = { 1: '红帽主厨', 2: '高地小牛' };
 
       this.levelIndex = 0;
       this.parsed = KC.parseLevelGrid(0);
@@ -2462,6 +2462,11 @@
     }
 
     _drawChef(ctx, chef, heldItem, isControlled, t) {
+      if (chef.color === 2) {
+        this._drawHighlandCalfChef(ctx, chef, heldItem, isControlled, t);
+        return;
+      }
+
       const isRed = chef.color === 1;
       const accent = isRed ? '#e8523c' : '#2d93e0';
       const accentDark = isRed ? '#a82c1b' : '#185d99';
@@ -2655,26 +2660,394 @@
       ctx.restore();
     }
 
+    _drawHighlandCalfChef(ctx, chef, heldItem, isControlled, t) {
+      const accent = '#2d93e0';
+      const accentDark = '#185d99';
+      const accentLight = '#73c7ff';
+      const fx = Number.isFinite(chef.facingX) ? chef.facingX : 0;
+      const fy = Number.isFinite(chef.facingY) ? chef.facingY : 1;
+      const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3 + chef.color) * 0.9;
+      const stepStride = chef.moving ? Math.sin(chef.walkPhase) * 4.5 : 0;
+      const tailWag = Math.sin(t * 7.2 + (chef.moving ? chef.walkPhase * 0.5 : 0)) * 3.8;
+      const facingUp = fy < -0.35;
+
+      const hx = fx * 22;
+      const hy = fy * 13 - 5;
+
+      ctx.save();
+      ctx.translate(chef.x, chef.y);
+
+      // 1. Soft Ground Contact Shadow
+      ctx.fillStyle = 'rgba(35, 20, 8, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(0, 16, 20, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Active controlled luminous blue underfoot ring
+      if (isControlled) {
+        const pulse = 1 + Math.sin(t * 6) * 0.05;
+        ctx.strokeStyle = 'rgba(45, 147, 224, 0.85)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 15.5, 23.5 * pulse, 11.5 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // If facing UP, draw held item cleanly behind the calf's head/shoulders
+      if (heldItem && facingUp) {
+        this._drawHeldItem(ctx, heldItem, hx, hy - bob, t);
+      }
+
+      // 2. Tiny Dark Chestnut Cloven Hooves stepping alternately!
+      for (const [side, offset] of [[-1, stepStride * 0.55], [1, -stepStride * 0.55]]) {
+        const lx = side * 6.8;
+        const ly = 13.5 + offset;
+        ctx.fillStyle = '#3b2112';
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, 4.8, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Cute cloven hoof cleft & shine
+        ctx.fillStyle = '#734528';
+        ctx.beginPath();
+        ctx.ellipse(lx - 1, ly - 1.2, 2.0, 1.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#1e1008';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly + 0.8);
+        ctx.lineTo(lx, ly + 3.4);
+        ctx.stroke();
+      }
+
+      // Apply bouncy trotting motion
+      ctx.translate(0, -bob);
+
+      // Helper: draw wagging fluffy ginger Highland tail
+      const drawTail = (tx, ty, dir) => {
+        ctx.save();
+        ctx.strokeStyle = '#a85a22';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(tx + dir * 7, ty + 2 + tailWag * 0.4, tx + dir * 10, ty - 2 + tailWag);
+        ctx.stroke();
+        // Fluffy chestnut tail tuft
+        ctx.fillStyle = '#8a4216';
+        ctx.beginPath();
+        ctx.ellipse(tx + dir * 11, ty - 2.5 + tailWag, 3.8, 2.8, dir * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e08e45';
+        ctx.beginPath();
+        ctx.arc(tx + dir * 10.5, ty - 3 + tailWag, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      // Draw tail behind body when facing front/side
+      if (!facingUp) {
+        drawTail(fx >= 0 ? -11 : 11, 5, fx >= 0 ? -1 : 1);
+      }
+
+      // 3. Chubby Fluffy Ginger-Caramel Calf Torso + Blue Bistro Apron!
+      const furGrad = ctx.createLinearGradient(-15, -7, 15, 13);
+      furGrad.addColorStop(0, '#ee9f52');
+      furGrad.addColorStop(0.55, '#c76e2c');
+      furGrad.addColorStop(1, '#8c4416');
+      ctx.fillStyle = furGrad;
+      fillRoundRect(ctx, -14.5, -6.5, 29, 20, 10.5);
+      ctx.fill();
+      ctx.strokeStyle = '#6e3410';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Shaggy shoulder fluff tufts
+      ctx.fillStyle = '#d47c37';
+      ctx.beginPath();
+      ctx.arc(-13.5, -1, 3.6, 0, Math.PI * 2);
+      ctx.arc(13.5, -1, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Blue Chef Waist Apron (clearly marks Blue team!)
+      const apronGrad = ctx.createLinearGradient(-13, 0, 13, 0);
+      apronGrad.addColorStop(0, accentLight);
+      apronGrad.addColorStop(0.45, accent);
+      apronGrad.addColorStop(1, accentDark);
+      ctx.fillStyle = apronGrad;
+      fillRoundRect(ctx, -13, 2, 26, 11.2, 5);
+      ctx.fill();
+      // White apron waist trim & tiny front pocket
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fillRect(-11.5, 2.2, 23, 1.8);
+      if (!facingUp) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-4.5, 6, 9, 4.5);
+      }
+
+      // Blue chef neckerchief collar
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.ellipse(0, -6.2, 11, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (!facingUp) {
+        ctx.fillStyle = accentLight;
+        ctx.beginPath();
+        ctx.moveTo(-4, -5);
+        ctx.lineTo(4, -5);
+        ctx.lineTo(0, -0.5);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // When facing away, cute tail wags visibly right over the back!
+        drawTail(0, 7, 1);
+      }
+
+      // 4. Fluffy Floppy Highland Calf Ears (extending left & right!)
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * 15.5, -17.5);
+        ctx.rotate(side * 0.28);
+        // Caramel outer ear
+        ctx.fillStyle = '#ba6527';
+        ctx.strokeStyle = '#6e3410';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 6.8, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Soft warm pink inner ear (front view)
+        if (!facingUp) {
+          ctx.fillStyle = '#f7baa8';
+          ctx.beginPath();
+          ctx.ellipse(side * -0.5, 0.6, 4.2, 2.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Little shaggy ear fluff tuft
+        ctx.fillStyle = '#e59449';
+        ctx.beginPath();
+        ctx.arc(side * -3, -2.5, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 5. Adorable Tiny Baby Ivory Curved Horns peeking beside the chef hat!
+      for (const side of [-1, 1]) {
+        ctx.save();
+        const hornGrad = ctx.createLinearGradient(side * 9, -24, side * 16, -34);
+        hornGrad.addColorStop(0, '#fff7e3');
+        hornGrad.addColorStop(0.65, '#e6d2b0');
+        hornGrad.addColorStop(1, '#9c7248');
+        ctx.fillStyle = hornGrad;
+        ctx.strokeStyle = '#694322';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(side * 7.5, -23.5);
+        ctx.quadraticCurveTo(side * 15.5, -26, side * 15.8, -33.2);
+        ctx.quadraticCurveTo(side * 12.2, -31.8, side * 10.6, -26.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 6. Chubby 3D Shaggy Ginger Highland Calf Head
+      const headGrad = ctx.createRadialGradient(-4.5, -21, 2.5, 0, -16, 16.5);
+      headGrad.addColorStop(0, '#f5b368');
+      headGrad.addColorStop(0.55, '#cf7632');
+      headGrad.addColorStop(1, '#8c4417');
+      ctx.fillStyle = headGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, -16, 14.8, 13.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6b3310';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Fluffy shaggy cheek-fur tufts on left & right sides of head!
+      ctx.fillStyle = '#cf7632';
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(side * 13.2, -13.5, 3.8, 0, Math.PI * 2);
+        ctx.arc(side * 11.8, -9.8, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (!facingUp) {
+        const ex = fx * 2.8;
+        const ey = fy * 1.6;
+
+        // Big sparkling glossy dark calf eyes peeking right under the shaggy bangs!
+        ctx.fillStyle = '#24140c';
+        ctx.beginPath();
+        ctx.arc(-5.8 + ex, -15.5 + ey, 2.6, 0, Math.PI * 2);
+        ctx.arc(5.8 + ex, -15.5 + ey, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-6.6 + ex, -16.4 + ey, 1.05, 0, Math.PI * 2);
+        ctx.arc(5.0 + ex, -16.4 + ey, 1.05, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Wide Soft Cream-Pink Velvet Calf Snout / Muzzle!
+        const sx = ex * 0.7;
+        const sy = -9.2 + ey * 0.75;
+        const snoutGrad = ctx.createRadialGradient(sx - 3, sy - 2.5, 1.5, sx, sy, 11.5);
+        snoutGrad.addColorStop(0, '#ffede2');
+        snoutGrad.addColorStop(0.6, '#f6c5b0');
+        snoutGrad.addColorStop(1, '#db9e86');
+        ctx.fillStyle = snoutGrad;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 10.6, 6.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#9c6049';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+
+        // Two adorable slanted oval nostrils
+        ctx.fillStyle = '#6b3624';
+        ctx.beginPath();
+        ctx.ellipse(sx - 4.0, sy - 0.8, 1.85, 1.25, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(sx + 4.0, sy - 0.8, 1.85, 1.25, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sweet tiny calf smile
+        ctx.strokeStyle = '#753d29';
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(sx, sy + 1.2, 2.6, 0.18, Math.PI - 0.18);
+        ctx.stroke();
+
+        // Soft rosy cheek blush beside muzzle
+        ctx.fillStyle = 'rgba(255, 128, 120, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(-10.5 + ex * 0.5, -11.5 + ey * 0.6, 2.5, 1.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(10.5 + ex * 0.5, -11.5 + ey * 0.6, 2.5, 1.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // SIGNATURE HIGHLAND CALF FLUFFY SHAGGY FORELOCK BANGS (蓬松高地牛刘海!)
+        ctx.fillStyle = 'rgba(72, 30, 8, 0.24)';
+        ctx.beginPath();
+        ctx.ellipse(0, -18.8, 12.2, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const locks = [
+          { x: -9.5, y: -22.2, r: 4.5, col: '#c76d29' },
+          { x: 9.5, y: -22.2, r: 4.5, col: '#c76d29' },
+          { x: -4.8, y: -21.2, r: 5.0, col: '#e8984c' },
+          { x: 4.8, y: -21.2, r: 5.0, col: '#e08b3f' },
+          { x: 0, y: -20.5, r: 5.4, col: '#f2ac60' },
+        ];
+        for (const lk of locks) {
+          ctx.fillStyle = lk.col;
+          ctx.beginPath();
+          ctx.ellipse(lk.x, lk.y, lk.r * 0.92, lk.r * 1.15, (lk.x * 0.03), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Extra swoopy golden highlight wisps on bangs
+        ctx.strokeStyle = '#ffcf8a';
+        ctx.lineWidth = 1.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-4, -24.5);
+        ctx.quadraticCurveTo(-5.5, -20.5, -2.5, -17.5);
+        ctx.moveTo(1, -24.5);
+        ctx.quadraticCurveTo(0, -20, 2.2, -17.2);
+        ctx.stroke();
+      } else {
+        // Back of fluffy shaggy Highland head
+        ctx.fillStyle = '#e08e44';
+        for (const [bx, by, br] of [[-7, -21, 4.5], [0, -22.5, 5.2], [7, -21, 4.5], [-4, -15, 4.6], [4, -15, 4.6]]) {
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 7. Cute Mini White Chef Toque Hat with Blue Ribbon perched between the baby horns!
+      const hatGrad = ctx.createLinearGradient(-9, -39, 9, -25);
+      hatGrad.addColorStop(0, '#ffffff');
+      hatGrad.addColorStop(0.65, '#f7f3ec');
+      hatGrad.addColorStop(1, '#d8d0c3');
+      ctx.fillStyle = hatGrad;
+      ctx.beginPath();
+      ctx.arc(-4.8, -33, 5.6, 0, Math.PI * 2);
+      ctx.arc(4.8, -33, 5.6, 0, Math.PI * 2);
+      ctx.arc(0, -35.8, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      fillRoundRect(ctx, -8.8, -32.2, 17.6, 6.4, 2.2);
+      ctx.fill();
+      // Subtle chef hat pleats
+      ctx.strokeStyle = 'rgba(148, 136, 120, 0.35)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-3, -37);
+      ctx.lineTo(-3, -29.5);
+      ctx.moveTo(3, -37);
+      ctx.lineTo(3, -29.5);
+      ctx.stroke();
+      // Blue chef ribbon band
+      ctx.fillStyle = accent;
+      ctx.fillRect(-8.8, -28.4, 17.6, 3.2);
+      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fillRect(-8.8, -28.4, 8.5, 1.2);
+
+      // 8. Cute Fluffy Calf Forelegs/Hooves holding items or swinging happily!
+      if (heldItem) {
+        if (!facingUp) {
+          this._drawHeldItem(ctx, heldItem, hx, hy, t);
+        }
+        const perpX = -fy * 9.5;
+        const perpY = fx * 6.5;
+        for (const sign of [-1, 1]) {
+          const px = hx * 0.65 + perpX * sign;
+          const py = hy * 0.65 + perpY * sign + 1;
+          ctx.fillStyle = '#cf7632';
+          ctx.beginPath();
+          ctx.arc(px, py, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#3b2112';
+          ctx.beginPath();
+          ctx.arc(px + fx * 1.4, py + fy * 1.0 + 0.8, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        for (const [side, offset] of [[-1, stepStride * 0.45], [1, -stepStride * 0.45]]) {
+          ctx.fillStyle = '#cf7632';
+          ctx.beginPath();
+          ctx.arc(side * 15, 0 + offset, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#3b2112';
+          ctx.beginPath();
+          ctx.arc(side * 15.2, 1.8 + offset, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+
     _drawChefBadge(ctx, chef, isControlled, t) {
       const isRed = chef.color === 1;
       const accent = isRed ? '#e8523c' : '#2d93e0';
       const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3 + chef.color) * 0.9;
-      const label = (isControlled ? '▼ ' : '') + (this.names[chef.color] || (isRed ? '红帽' : '蓝帽'));
+      const label = (isControlled ? '▼ ' : '') + (this.names[chef.color] || (isRed ? '红帽' : '高地小牛'));
 
       ctx.save();
       ctx.translate(chef.x, chef.y - bob);
       ctx.font = 'bold 10.5px sans-serif';
       const tw = ctx.measureText(label).width + 11;
       ctx.fillStyle = 'rgba(20, 12, 6, 0.32)';
-      fillRoundRect(ctx, -tw / 2, -55, tw, 15.5, 7.5);
+      fillRoundRect(ctx, -tw / 2, -56, tw, 15.5, 7.5);
       ctx.fill();
       ctx.fillStyle = isControlled ? accent : 'rgba(26, 20, 16, 0.80)';
-      fillRoundRect(ctx, -tw / 2, -56.5, tw, 15.5, 7.5);
+      fillRoundRect(ctx, -tw / 2, -57.5, tw, 15.5, 7.5);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, 0, -48.5);
+      ctx.fillText(label, 0, -49.5);
       ctx.restore();
     }
   }

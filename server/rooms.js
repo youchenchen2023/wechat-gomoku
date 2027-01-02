@@ -455,7 +455,7 @@ class RoomManager {
     const defaultName =
       room.gameType === GAME_KITCHEN
         ? newColor === 2
-          ? '蓝帽副厨'
+          ? '高地小牛'
           : '红帽主厨'
         : room.gameType === GAME_FIREWATER
           ? newColor === 2
