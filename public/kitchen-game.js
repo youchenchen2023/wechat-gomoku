@@ -2620,38 +2620,18 @@
       bodyPath();
       ctx.fill();
 
-      // Soft plush velvet highlight sheen on upper-left cheek
+      // Soft plush velvet highlight sheen on upper-left cheek & warm shadow at plump base
       ctx.save();
       bodyPath();
       ctx.clip();
-      ctx.fillStyle = 'rgba(248, 232, 255, 0.20)';
+      ctx.fillStyle = 'rgba(248, 232, 255, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(-7, -14, 5.2, 10.5, 0.22, 0, Math.PI * 2);
+      ctx.ellipse(-7, -13, 5.5, 11.5, 0.20, 0, Math.PI * 2);
       ctx.fill();
-
-      // Cute Red Chef Waist Apron wrapped snugly across lower plump eggplant belly!
-      const apronGrad = ctx.createLinearGradient(-15, 3, 15, 13);
-      apronGrad.addColorStop(0, accentLight);
-      apronGrad.addColorStop(0.45, accent);
-      apronGrad.addColorStop(1, accentDark);
-      ctx.fillStyle = apronGrad;
-      fillRoundRect(ctx, -16, 3.2, 32, 11.5, 4);
+      ctx.fillStyle = 'rgba(54, 28, 70, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(3, 11.5, 15, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Crisp white apron waist ribbon
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-      ctx.fillRect(-16, 3.0, 32, 2.0);
-      if (!facingUp) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = 1.1;
-        ctx.strokeRect(-4.5, 7.0, 9, 4.2);
-      } else {
-        // Cute little tied apron bow on back when facing away!
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(-3.2, 4.5, 3.2, 1.8, -0.25, 0, Math.PI * 2);
-        ctx.ellipse(3.2, 4.5, 3.2, 1.8, 0.25, 0, Math.PI * 2);
-        ctx.fill();
-      }
       ctx.restore();
 
       // Soft velvety outer outline around eggplant body
@@ -2755,20 +2735,6 @@
       ctx.fillStyle = '#8b9d4c';
       ctx.beginPath();
       ctx.ellipse(0, -28.0, 8.8, 3.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Tiny cute crimson bow ribbon tied neatly at stem base (marks Red player!)
-      ctx.fillStyle = accent;
-      ctx.strokeStyle = accentDark;
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.ellipse(-3.6, -31.2, 3.2, 1.9, -0.25, 0, Math.PI * 2);
-      ctx.ellipse(3.6, -31.2, 3.2, 1.9, 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = accentLight;
-      ctx.beginPath();
-      ctx.arc(0, -31.2, 1.8, 0, Math.PI * 2);
       ctx.fill();
 
       // 6. Cute Tiny Plush Stubby Hands holding items or wiggling cheerfully!
@@ -2890,57 +2856,39 @@
         drawTail(fx >= 0 ? -11 : 11, 5, fx >= 0 ? -1 : 1);
       }
 
-      // 3. Chubby Fluffy Ginger-Caramel Calf Torso + Blue Bistro Apron!
-      const furGrad = ctx.createLinearGradient(-15, -7, 15, 13);
-      furGrad.addColorStop(0, '#ee9f52');
-      furGrad.addColorStop(0.55, '#c76e2c');
+      // 3. Chubby Fluffy Ginger-Caramel Calf Torso (pure plush shaggy tummy, no boxy apron!)
+      const furGrad = ctx.createRadialGradient(-4, -1, 2, 0, 3, 18);
+      furGrad.addColorStop(0, '#f2a85a');
+      furGrad.addColorStop(0.55, '#c9702d');
       furGrad.addColorStop(1, '#8c4416');
       ctx.fillStyle = furGrad;
-      fillRoundRect(ctx, -14.5, -6.5, 29, 20, 10.5);
+      fillRoundRect(ctx, -14.8, -6.5, 29.6, 20.2, 10.8);
       ctx.fill();
       ctx.strokeStyle = '#6e3410';
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Shaggy shoulder fluff tufts
+      // Shaggy shoulder & hip fluff tufts
       ctx.fillStyle = '#d47c37';
       ctx.beginPath();
-      ctx.arc(-13.5, -1, 3.6, 0, Math.PI * 2);
-      ctx.arc(13.5, -1, 3.6, 0, Math.PI * 2);
+      ctx.arc(-13.8, -0.5, 3.7, 0, Math.PI * 2);
+      ctx.arc(13.8, -0.5, 3.7, 0, Math.PI * 2);
+      ctx.arc(-12.5, 6.2, 3.2, 0, Math.PI * 2);
+      ctx.arc(12.5, 6.2, 3.2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Blue Chef Waist Apron (clearly marks Blue team!)
-      const apronGrad = ctx.createLinearGradient(-13, 0, 13, 0);
-      apronGrad.addColorStop(0, accentLight);
-      apronGrad.addColorStop(0.45, accent);
-      apronGrad.addColorStop(1, accentDark);
-      ctx.fillStyle = apronGrad;
-      fillRoundRect(ctx, -13, 2, 26, 11.2, 5);
-      ctx.fill();
-      // White apron waist trim & tiny front pocket
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.fillRect(-11.5, 2.2, 23, 1.8);
+      // Soft warm cream-apricot fluffy belly patch on front!
       if (!facingUp) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = 1.1;
-        ctx.strokeRect(-4.5, 6, 9, 4.5);
-      }
-
-      // Blue chef neckerchief collar
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.ellipse(0, -6.2, 11, 3.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      if (!facingUp) {
-        ctx.fillStyle = accentLight;
+        const bellyGrad = ctx.createRadialGradient(-2, 3.5, 1, 0, 5.5, 10);
+        bellyGrad.addColorStop(0, '#fce0b8');
+        bellyGrad.addColorStop(0.7, '#ebb576');
+        bellyGrad.addColorStop(1, 'rgba(201, 112, 45, 0)');
+        ctx.fillStyle = bellyGrad;
         ctx.beginPath();
-        ctx.moveTo(-4, -5);
-        ctx.lineTo(4, -5);
-        ctx.lineTo(0, -0.5);
-        ctx.closePath();
+        ctx.ellipse(0, 5.2, 9.6, 6.8, 0, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // When facing away, cute tail wags visibly right over the back!
+        // When facing away, cute tail wags visibly right over the fluffy back!
         drawTail(0, 7, 1);
       }
 
