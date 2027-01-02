@@ -22,11 +22,13 @@ const {
 const xiangqi = require('./xiangqi');
 const checkers = require('./checkers');
 const firewater = require('./firewater');
+const kitchen = require('../public/kitchen-core');
 
 const GAME_GOMOKU = 'gomoku';
 const GAME_XIANGQI = 'xiangqi';
 const GAME_CHECKERS = 'checkers';
 const GAME_FIREWATER = 'firewater';
+const GAME_KITCHEN = 'kitchen';
 
 const MAX_NICKNAME_LEN = 12;
 const ROOM_IDLE_DISCONNECTED_MS = 30 * 60 * 1000;
@@ -36,6 +38,7 @@ function normalizeGameType(raw) {
   if (raw === GAME_XIANGQI) return GAME_XIANGQI;
   if (raw === GAME_CHECKERS) return GAME_CHECKERS;
   if (raw === GAME_FIREWATER) return GAME_FIREWATER;
+  if (raw === GAME_KITCHEN) return GAME_KITCHEN;
   return GAME_GOMOKU;
 }
 
@@ -59,6 +62,7 @@ class RoomManager {
     this.rooms = new Map();
     this.socketMap = new WeakMap();
     this.cleanupIntervalMs = options.cleanupIntervalMs ?? 5 * 60 * 1000;
+    this.kitchenTickMs = options.kitchenTickMs ?? 250;
 
     if (this.cleanupIntervalMs > 0) {
       this._cleanupTimer = setInterval(() => {
@@ -68,12 +72,25 @@ class RoomManager {
         this._cleanupTimer.unref();
       }
     }
+
+    if (this.kitchenTickMs > 0) {
+      this._kitchenTimer = setInterval(() => {
+        this._tickAllKitchenRooms(this.kitchenTickMs / 1000);
+      }, this.kitchenTickMs);
+      if (typeof this._kitchenTimer.unref === 'function') {
+        this._kitchenTimer.unref();
+      }
+    }
   }
 
   close() {
     if (this._cleanupTimer) {
       clearInterval(this._cleanupTimer);
       this._cleanupTimer = null;
+    }
+    if (this._kitchenTimer) {
+      clearInterval(this._kitchenTimer);
+      this._kitchenTimer = null;
     }
   }
 
@@ -106,6 +123,12 @@ class RoomManager {
       const keepCompleted = room.fw ? room.fw.completedLevels : [];
       const keepLevel = room.fw ? room.fw.levelIndex : 0;
       room.fw = firewater.createInitialFirewaterState(keepLevel, keepCompleted);
+    } else if (room.gameType === GAME_KITCHEN) {
+      room.board = null;
+      const keepCompleted = room.kc ? room.kc.completedLevels : [];
+      const keepStars = room.kc ? room.kc.bestStars : {};
+      const keepLevel = room.kc ? room.kc.levelIndex : 0;
+      room.kc = kitchen.createInitialKitchenState(keepLevel, keepCompleted, keepStars);
     } else {
       room.board = createEmptyBoard();
     }
@@ -125,7 +148,7 @@ class RoomManager {
   }
 
   _refreshDerivedState(room) {
-    if (room.gameType === GAME_FIREWATER) {
+    if (room.gameType === GAME_FIREWATER || room.gameType === GAME_KITCHEN) {
       room.forbiddenPoints = [];
       room.inCheck = false;
       room.legalMoves = {};
@@ -210,6 +233,8 @@ class RoomManager {
       base.campProgress = room.campProgress;
     } else if (room.gameType === GAME_FIREWATER && room.fw) {
       base.firewater = firewater.serializeFirewaterState(room.fw);
+    } else if (room.gameType === GAME_KITCHEN && room.kc) {
+      base.kitchen = kitchen.serializeKitchenState(room.kc);
     }
 
     return base;
@@ -298,15 +323,19 @@ class RoomManager {
       ruleMode = checkers.normalizeCheckersRule(payload.ruleMode);
     } else if (gameType === GAME_FIREWATER) {
       ruleMode = 'coop';
+    } else if (gameType === GAME_KITCHEN) {
+      ruleMode = 'coop';
     } else {
       ruleMode = normalizeRuleMode(payload.ruleMode);
     }
     const defaultName =
-      gameType === GAME_FIREWATER
-        ? '火娃'
-        : gameType === GAME_XIANGQI || gameType === GAME_CHECKERS
-          ? '红方棋手'
-          : '棋手一号';
+      gameType === GAME_KITCHEN
+        ? '红帽主厨'
+        : gameType === GAME_FIREWATER
+          ? '火娃'
+          : gameType === GAME_XIANGQI || gameType === GAME_CHECKERS
+            ? '红方棋手'
+            : '棋手一号';
 
     const nickname = sanitizeNickname(payload.nickname, defaultName);
 
@@ -314,7 +343,7 @@ class RoomManager {
       id: 'p1',
       token,
       nickname,
-      color: 1, // Gomoku Black, Xiangqi Red, Checkers Red, Firewater Fireboy
+      color: 1, // Gomoku Black, Xiangqi Red, Checkers Red, Firewater Fireboy, Kitchen Red Chef
       score: 0,
       connected: true,
       ws,
@@ -325,11 +354,11 @@ class RoomManager {
         ? xiangqi.createInitialBoard()
         : gameType === GAME_CHECKERS
           ? checkers.createInitialBoard()
-          : gameType === GAME_FIREWATER
+          : gameType === GAME_FIREWATER || gameType === GAME_KITCHEN
             ? null
             : createEmptyBoard();
 
-    // Firewater rooms always begin at Level 1 (index 0) and unlock sequentially
+    // Firewater & Kitchen rooms always begin at Level 1 (index 0) and unlock sequentially
     const room = {
       id: roomId,
       gameType,
@@ -341,6 +370,7 @@ class RoomManager {
       swappedThisRound: false,
       board: initialBoard,
       fw: gameType === GAME_FIREWATER ? firewater.createInitialFirewaterState(0) : null,
+      kc: gameType === GAME_KITCHEN ? kitchen.createInitialKitchenState(0) : null,
       moves: [],
       turn: 1,
       inCheck: false,
@@ -423,11 +453,15 @@ class RoomManager {
     const newPlayerId = host && host.id === 'p1' ? 'p2' : 'p1';
     const newColor = host ? oppositeColor(host.color) : 1;
     const defaultName =
-      room.gameType === GAME_FIREWATER
+      room.gameType === GAME_KITCHEN
         ? newColor === 2
-          ? '冰娃'
-          : '火娃'
-        : room.gameType === GAME_XIANGQI
+          ? '蓝帽副厨'
+          : '红帽主厨'
+        : room.gameType === GAME_FIREWATER
+          ? newColor === 2
+            ? '冰娃'
+            : '火娃'
+          : room.gameType === GAME_XIANGQI
           ? newColor === 2
             ? '黑方棋手'
             : '红方棋手'
@@ -1350,6 +1384,239 @@ class RoomManager {
     });
   }
 
+  // ==================== MINI OVERCOOKED (KITCHEN) CO-OP HANDLERS ====================
+  _tickAllKitchenRooms(dt) {
+    for (const room of this.rooms.values()) {
+      if (
+        room.gameType !== GAME_KITCHEN ||
+        room.status !== 'playing' ||
+        !room.kc ||
+        room.kc.roundStatus !== 'playing'
+      ) {
+        continue;
+      }
+      // Pause timer gracefully if nobody is connected
+      const anyOnline = room.players.some((p) => p.connected && p.ws);
+      if (!anyOnline) continue;
+
+      const { events } = kitchen.stepKitchenSimulation(room.kc, dt);
+      const serialized = kitchen.serializeKitchenState(room.kc);
+      const finishedEvt = events.find((e) => e.kind === 'round_finished');
+
+      if (finishedEvt) {
+        for (const p of room.players) {
+          p.score = room.kc.completedLevels.length;
+        }
+        const lvl = kitchen.LEVELS[room.kc.levelIndex];
+        this._broadcastRoom(room, {
+          kind: 'kc_round_finished',
+          levelIndex: room.kc.levelIndex,
+          levelName: lvl ? lvl.name : '',
+          stats: finishedEvt.stats,
+        });
+      } else {
+        for (const p of room.players) {
+          if (p.connected && p.ws) {
+            p.ws.sendJSON({
+              type: 'kc_tick',
+              kitchen: serialized,
+              events,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  kcSyncPos(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player, opponent } = ctx;
+    if (room.gameType !== GAME_KITCHEN || room.status !== 'playing' || !room.kc) return;
+
+    const x = Number(payload.x);
+    const y = Number(payload.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+    const cx = Math.max(0, Math.min(kitchen.WORLD_W, x));
+    const cy = Math.max(kitchen.HUD_TOP_H, Math.min(kitchen.WORLD_H, y));
+    const fx = Number.isFinite(Number(payload.facingX)) ? Number(payload.facingX) : 0;
+    const fy = Number.isFinite(Number(payload.facingY)) ? Number(payload.facingY) : 1;
+
+    room.kc.chefs[player.color] = {
+      x: cx,
+      y: cy,
+      facingX: fx,
+      facingY: fy,
+      moving: Boolean(payload.moving),
+    };
+    room.updatedAt = Date.now();
+
+    if (opponent && opponent.connected && opponent.ws) {
+      opponent.ws.sendJSON({
+        type: 'kc_peer',
+        color: player.color,
+        x: cx,
+        y: cy,
+        facingX: fx,
+        facingY: fy,
+        moving: Boolean(payload.moving),
+        dashing: Boolean(payload.dashing),
+      });
+    }
+  }
+
+  kcInteract(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_KITCHEN || room.status !== 'playing' || !room.kc) return;
+
+    const col = Number(payload.col);
+    const row = Number(payload.row);
+    if (!Number.isInteger(col) || !Number.isInteger(row)) return;
+
+    // Update chef position if provided so proximity validation is accurate
+    if (Number.isFinite(Number(payload.x)) && Number.isFinite(Number(payload.y))) {
+      room.kc.chefs[player.color] = {
+        ...room.kc.chefs[player.color],
+        x: Number(payload.x),
+        y: Number(payload.y),
+      };
+    }
+    if (!kitchen.isChefNearTile(room.kc.chefs[player.color], col, row)) return;
+
+    const res = kitchen.performInteract(room.kc, player.color, col, row);
+    room.updatedAt = Date.now();
+    if (!res.changed) {
+      if (res.notice) {
+        ws.sendJSON({ type: 'kc_notice', message: res.notice, effect: res.effect || null, col, row });
+      }
+      return;
+    }
+
+    const serialized = kitchen.serializeKitchenState(room.kc);
+    for (const p of room.players) {
+      if (p.connected && p.ws) {
+        p.ws.sendJSON({
+          type: 'kc_event',
+          kind: res.effect || 'interact',
+          byColor: player.color,
+          col,
+          row,
+          earned: res.earned || 0,
+          combo: res.combo || 0,
+          recipeName: res.recipeName || '',
+          kitchen: serialized,
+        });
+      }
+    }
+  }
+
+  kcWork(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_KITCHEN || room.status !== 'playing' || !room.kc) return;
+
+    const col = Number(payload.col);
+    const row = Number(payload.row);
+    if (!Number.isInteger(col) || !Number.isInteger(row)) return;
+    if (Number.isFinite(Number(payload.x)) && Number.isFinite(Number(payload.y))) {
+      room.kc.chefs[player.color] = {
+        ...room.kc.chefs[player.color],
+        x: Number(payload.x),
+        y: Number(payload.y),
+      };
+    }
+    if (!kitchen.isChefNearTile(room.kc.chefs[player.color], col, row)) return;
+
+    const res = kitchen.performWork(room.kc, player.color, col, row, 0.42);
+    if (!res.changed) return;
+    room.updatedAt = Date.now();
+
+    const serialized = kitchen.serializeKitchenState(room.kc);
+    for (const p of room.players) {
+      if (p.connected && p.ws) {
+        p.ws.sendJSON({
+          type: 'kc_event',
+          kind: res.effect || 'chop',
+          byColor: player.color,
+          col,
+          row,
+          ingredient: res.ingredient || null,
+          kitchen: serialized,
+        });
+      }
+    }
+  }
+
+  kcRestartLevel(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_KITCHEN || !room.kc) return;
+
+    const idx = room.kc.levelIndex;
+    const completed = room.kc.completedLevels;
+    const stars = room.kc.bestStars;
+    room.kc = kitchen.createInitialKitchenState(idx, completed, stars);
+
+    this._broadcastRoom(room, {
+      kind: 'kc_restarted',
+      byNickname: player.nickname,
+    });
+  }
+
+  kcSelectLevel(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_KITCHEN || !room.kc) return;
+
+    const nextIdx = kitchen.clampLevelIndex(payload.levelIndex);
+    const maxUnlocked = kitchen.computeMaxUnlockedLevel(room.kc.completedLevels);
+    if (nextIdx > maxUnlocked) {
+      this._sendError(
+        ws,
+        'LEVEL_LOCKED',
+        `请先在第 ${maxUnlocked + 1} 关拿到至少 1 颗星，才能解锁第 ${nextIdx + 1} 关`
+      );
+      return;
+    }
+
+    const completed = room.kc.completedLevels;
+    const stars = room.kc.bestStars;
+    room.kc = kitchen.createInitialKitchenState(nextIdx, completed, stars);
+    room.round = nextIdx + 1;
+
+    this._broadcastRoom(room, {
+      kind: 'kc_level_changed',
+      levelIndex: nextIdx,
+      byNickname: player.nickname,
+    });
+  }
+
+  kcSwapRoles(ws) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_KITCHEN || !room.kc) return;
+
+    for (const p of room.players) {
+      p.color = oppositeColor(p.color);
+    }
+    const idx = room.kc.levelIndex;
+    const completed = room.kc.completedLevels;
+    const stars = room.kc.bestStars;
+    room.kc = kitchen.createInitialKitchenState(idx, completed, stars);
+
+    this._broadcastRoom(room, {
+      kind: 'kc_roles_swapped',
+      byNickname: player.nickname,
+    });
+  }
+
   updateNickname(ws, payload = {}) {
     const ctx = this._getContext(ws);
     if (!ctx) {
@@ -1441,6 +1708,7 @@ module.exports = {
   GAME_XIANGQI,
   GAME_CHECKERS,
   GAME_FIREWATER,
+  GAME_KITCHEN,
   normalizeGameType,
   sanitizeNickname,
   normalizeRoomId,

@@ -349,6 +349,31 @@ body {
   box-shadow: 0 2px 6px rgba(42, 74, 112, 0.28);
 }
 
+.game-tab-icon.kitchen-icon {
+  background: linear-gradient(135deg, #f39c38 0%, #e0533c 100%);
+  color: #ffffff;
+  font-size: 16px;
+  box-shadow: 0 2px 6px rgba(214, 92, 34, 0.3);
+}
+
+.game-tab-featured {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, #fffdf7 0%, #fff4e4 100%);
+  border-color: rgba(224, 122, 56, 0.35);
+}
+
+.tab-new-pill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e85d3f 0%, #f0952f 100%);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
 .game-tab-info {
   display: flex;
   flex-direction: column;
@@ -750,7 +775,9 @@ body {
 }
 
 .stone-badge.fw-fire,
-.stone-badge.fw-water {
+.stone-badge.fw-water,
+.stone-badge.kc-red,
+.stone-badge.kc-blue {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -765,6 +792,16 @@ body {
 
 .stone-badge.fw-water {
   background: radial-gradient(circle at 32% 28%, #9be7ff 0%, #239be8 55%, #0f569c 100%);
+  box-shadow: 0 2px 6px rgba(24, 128, 206, 0.36);
+}
+
+.stone-badge.kc-red {
+  background: radial-gradient(circle at 32% 28%, #ffaa96 0%, #e8523c 55%, #9a2414 100%);
+  box-shadow: 0 2px 6px rgba(214, 62, 24, 0.36);
+}
+
+.stone-badge.kc-blue {
+  background: radial-gradient(circle at 32% 28%, #9ce0ff 0%, #2d93e0 55%, #14538a 100%);
   box-shadow: 0 2px 6px rgba(24, 128, 206, 0.36);
 }
 
@@ -909,10 +946,15 @@ body {
   background: linear-gradient(145deg, #3a4738 0%, #242e23 100%);
 }
 
+.board-frame.kitchen-frame {
+  background: linear-gradient(145deg, #634025 0%, #3a2313 100%);
+}
+
 #board-canvas,
 #xiangqi-canvas,
 #checkers-canvas,
-#firewater-canvas {
+#firewater-canvas,
+#kitchen-canvas {
   width: 100%;
   height: 100%;
   display: block;
@@ -1244,7 +1286,11 @@ body {
   bottom: auto !important;
   width: 100vh !important;
   width: 100dvh !important;
+  min-width: 0 !important;
   height: 100vw !important;
+  min-height: 0 !important;
+  max-height: 100vw !important;
+  overflow: hidden !important;
   transform: translate(-50%, -50%) rotate(90deg) !important;
   transform-origin: center center !important;
 }
@@ -1275,7 +1321,8 @@ body {
   box-shadow: none;
 }
 
-.room-view.fw-immersive #firewater-canvas {
+.room-view.fw-immersive #firewater-canvas,
+.room-view.fw-immersive #kitchen-canvas {
   border-radius: 0;
 }
 
@@ -1310,7 +1357,8 @@ body {
   color: rgba(255, 255, 255, 0.45);
 }
 
-.room-view.fw-immersive .fw-touch-pad {
+.room-view.fw-immersive .fw-touch-pad,
+.room-view.fw-immersive .kc-touch-pad {
   position: absolute;
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   left: 16px;
@@ -1323,12 +1371,138 @@ body {
 
 .room-view.fw-immersive .fw-dpad,
 .room-view.fw-immersive .fw-jump-btn,
-.room-view.fw-immersive #btn-fw-solo-switch {
+.room-view.fw-immersive #btn-fw-solo-switch,
+.room-view.fw-immersive .kc-joy-base,
+.room-view.fw-immersive .kc-action-btns,
+.room-view.fw-immersive #btn-kc-solo-switch {
   pointer-events: auto;
 }
 
-.room-view.fw-immersive .fw-pad-btn {
-  opacity: 0.78;
+.room-view.fw-immersive .fw-pad-btn,
+.room-view.fw-immersive .kc-act-btn,
+.room-view.fw-immersive .kc-joy-base {
+  opacity: 0.82;
+}
+
+/* ==================== MINI OVERCOOKED VIRTUAL JOYSTICK & ACTIONS ==================== */
+.kc-touch-pad {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px 2px;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.kc-joy-base {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 249, 238, 0.92), rgba(226, 211, 186, 0.86));
+  border: 2px solid rgba(138, 100, 60, 0.35);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  flex-shrink: 0;
+}
+
+.kc-joy-ring {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(138, 100, 60, 0.32);
+  pointer-events: none;
+}
+
+.kc-joy-knob {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #f39c38, #d95d32);
+  border: 2.5px solid #fff7e6;
+  box-shadow: 0 3px 10px rgba(130, 50, 18, 0.35);
+  pointer-events: none;
+  transform: translate(0px, 0px);
+  transition: transform 0.04s linear;
+}
+
+.kc-action-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.kc-act-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  transition: transform 0.07s ease, filter 0.1s ease;
+}
+
+#btn-kc-solo-switch {
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Kitchen immersive/landscape: dock ultra-compact single-row HUD cleanly ABOVE canvas so Order Tickets are 100% uncovered! */
+.room-view.kitchen-room.fw-immersive .board-stage {
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 2px;
+}
+
+.room-view.kitchen-room.fw-immersive .fw-hud {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  padding: 3px 10px;
+  flex-wrap: nowrap;
+}
+
+.room-view.kitchen-room.fw-immersive .fw-gems-counter {
+  display: none;
+}
+
+.kc-act-btn:active,
+.kc-act-btn.pressed {
+  transform: scale(0.92);
+  filter: brightness(0.93);
+}
+
+.kc-grab-btn {
+  background: linear-gradient(180deg, #f29f38 0%, #d96528 100%);
+  color: #ffffff;
+}
+
+.kc-work-btn {
+  background: linear-gradient(180deg, #2d966d 0%, #1d6b4c 100%);
+  color: #ffffff;
 }
 
 .room-view.fw-immersive .fw-kbd-hint {
@@ -1380,7 +1554,8 @@ body {
     box-shadow: none;
   }
 
-  .room-view.firewater-room #firewater-canvas {
+  .room-view.firewater-room #firewater-canvas,
+  .room-view.firewater-room #kitchen-canvas {
     border-radius: 0;
   }
 
@@ -1396,6 +1571,31 @@ body {
     background: rgba(18, 26, 20, 0.78);
     border-color: rgba(255, 255, 255, 0.16);
     backdrop-filter: blur(8px);
+  }
+
+  /* In Kitchen native landscape, keep compact HUD docked cleanly above the canvas so Order Tickets are 100% visible */
+  .room-view.kitchen-room .board-stage {
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .room-view.kitchen-room .fw-hud {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    padding: 3px 10px;
+    flex-wrap: nowrap;
+  }
+
+  .room-view.kitchen-room .fw-gems-counter {
+    display: none;
   }
 
   .room-view.firewater-room .fw-level-title {
@@ -1414,7 +1614,8 @@ body {
     color: #e2dcd0;
   }
 
-  .room-view.firewater-room .fw-touch-pad {
+  .room-view.firewater-room .fw-touch-pad,
+  .room-view.firewater-room .kc-touch-pad {
     position: absolute;
     bottom: 10px;
     left: calc(14px + env(safe-area-inset-left, 0px));
@@ -1426,7 +1627,10 @@ body {
 
   .room-view.firewater-room .fw-dpad,
   .room-view.firewater-room .fw-jump-btn,
-  .room-view.firewater-room #btn-fw-solo-switch {
+  .room-view.firewater-room #btn-fw-solo-switch,
+  .room-view.firewater-room .kc-joy-base,
+  .room-view.firewater-room .kc-action-btns,
+  .room-view.firewater-room #btn-kc-solo-switch {
     pointer-events: auto;
   }
 
@@ -1436,7 +1640,26 @@ body {
     min-width: 64px;
   }
 
-  .room-view.firewater-room #btn-fw-solo-switch {
+  .room-view.firewater-room .kc-joy-base {
+    width: 84px;
+    height: 84px;
+    opacity: 0.82;
+  }
+
+  .room-view.firewater-room .kc-joy-knob {
+    width: 36px;
+    height: 36px;
+  }
+
+  .room-view.firewater-room .kc-act-btn {
+    width: 58px;
+    height: 58px;
+    font-size: 12.5px;
+    opacity: 0.85;
+  }
+
+  .room-view.firewater-room #btn-fw-solo-switch,
+  .room-view.firewater-room #btn-kc-solo-switch {
     padding: 5px 10px;
     font-size: 11.5px;
     opacity: 0.84;

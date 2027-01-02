@@ -213,6 +213,24 @@ function createApp(options = {}) {
           case 'fw_swap_roles':
             roomManager.fwSwapRoles(ws);
             break;
+          case 'kc_pos':
+            roomManager.kcSyncPos(ws, msg);
+            break;
+          case 'kc_interact':
+            roomManager.kcInteract(ws, msg);
+            break;
+          case 'kc_work':
+            roomManager.kcWork(ws, msg);
+            break;
+          case 'kc_restart':
+            roomManager.kcRestartLevel(ws);
+            break;
+          case 'kc_select_level':
+            roomManager.kcSelectLevel(ws, msg);
+            break;
+          case 'kc_swap_roles':
+            roomManager.kcSwapRoles(ws);
+            break;
           case 'leave_room':
             roomManager.leaveRoom(ws);
             break;

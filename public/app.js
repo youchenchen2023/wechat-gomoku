@@ -121,10 +121,12 @@
     btnGameXiangqi: document.getElementById('btn-game-xiangqi'),
     btnGameCheckers: document.getElementById('btn-game-checkers'),
     btnGameFirewater: document.getElementById('btn-game-firewater'),
+    btnGameKitchen: document.getElementById('btn-game-kitchen'),
     gomokuRuleSection: document.getElementById('gomoku-rule-section'),
     xiangqiRuleNote: document.getElementById('xiangqi-rule-note'),
     checkersRuleSection: document.getElementById('checkers-rule-section'),
     firewaterRuleSection: document.getElementById('firewater-rule-section'),
+    kitchenRuleSection: document.getElementById('kitchen-rule-section'),
     btnRuleRenju: document.getElementById('btn-rule-renju'),
     btnRuleFree: document.getElementById('btn-rule-free'),
     btnCheckersClassic: document.getElementById('btn-checkers-classic'),
@@ -163,6 +165,7 @@
     xiangqiCanvas: document.getElementById('xiangqi-canvas'),
     checkersCanvas: document.getElementById('checkers-canvas'),
     firewaterCanvas: document.getElementById('firewater-canvas'),
+    kitchenCanvas: document.getElementById('kitchen-canvas'),
     fwHud: document.getElementById('fw-hud'),
     fwLevelTitle: document.getElementById('fw-level-title'),
     fwGemsCounter: document.getElementById('fw-gems-counter'),
@@ -184,6 +187,12 @@
     btnFwRight: document.getElementById('btn-fw-right'),
     btnFwJump: document.getElementById('btn-fw-jump'),
     btnFwSoloSwitch: document.getElementById('btn-fw-solo-switch'),
+    kcTouchPad: document.getElementById('kc-touch-pad'),
+    kcJoyBase: document.getElementById('kc-joy-base'),
+    kcJoyKnob: document.getElementById('kc-joy-knob'),
+    btnKcSoloSwitch: document.getElementById('btn-kc-solo-switch'),
+    btnKcWork: document.getElementById('btn-kc-work'),
+    btnKcInteract: document.getElementById('btn-kc-interact'),
     checkCallout: document.getElementById('check-callout'),
     waitingOverlay: document.getElementById('waiting-overlay'),
     waitingTitle: document.getElementById('waiting-title'),
@@ -274,6 +283,9 @@
     selectedCheckersRule: 'classic',
     fwSoloTry: false,
     fwSoloCompleted: new Set(),
+    kcSoloTry: false,
+    kcSoloCompleted: new Set(),
+    kcSoloBestStars: {},
     fwFullscreen: false,
     fwLandscapeRot: false,
     confirmMode: loadConfirmMode(),
@@ -373,12 +385,48 @@
     },
   });
 
+  const kitchenGame = new global.KitchenGame(el.kitchenCanvas, {
+    sound,
+    onSyncPos: (payload) => {
+      sendWS({ type: 'kc_pos', ...payload });
+    },
+    onInteract: (payload) => {
+      sendWS({ type: 'kc_interact', ...payload });
+    },
+    onWork: (payload) => {
+      sendWS({ type: 'kc_work', ...payload });
+    },
+    onNotice: (message) => {
+      showToast(message, 2000);
+    },
+    onSoloFinished: (idx, stats) => {
+      const stars = stats ? stats.stars : 0;
+      if (stars >= 1) {
+        state.kcSoloCompleted.add(idx);
+        state.kcSoloBestStars[idx] = Math.max(state.kcSoloBestStars[idx] || 0, stars);
+      }
+      const hasNext = idx + 1 < global.KitchenCore.LEVELS.length;
+      if (stars >= 1) {
+        showToast(
+          hasNext
+            ? `🍳 第 ${idx + 1} 关试玩拿到 ${stars} 星！已解锁第 ${idx + 2} 关`
+            : `🏆 全部 ${global.KitchenCore.LEVELS.length} 关厨房试玩通关！快邀另一半联机营业吧！`,
+          3400
+        );
+      } else {
+        showToast('本局未达到 1 星目标，再试一次吧！', 2800);
+      }
+      renderRoom();
+    },
+  });
+
   function clearAllBoardSelections() {
     state.previewCoord = null;
     gomokuBoard.setPreview(null);
     xiangqiBoard.clearSelection();
     checkersBoard.clearSelection();
     firewaterGame.clearInputs();
+    kitchenGame.clearInputs();
   }
 
   function getRoomGameType(room = state.room) {
@@ -386,6 +434,7 @@
     if (room.gameType === 'xiangqi') return 'xiangqi';
     if (room.gameType === 'checkers') return 'checkers';
     if (room.gameType === 'firewater') return 'firewater';
+    if (room.gameType === 'kitchen') return 'kitchen';
     return 'gomoku';
   }
 
@@ -401,6 +450,14 @@
     return getRoomGameType(room) === 'firewater';
   }
 
+  function isKitchenRoom(room = state.room) {
+    return getRoomGameType(room) === 'kitchen';
+  }
+
+  function isArcadeRoom(room = state.room) {
+    return isFirewaterRoom(room) || isKitchenRoom(room);
+  }
+
   function resizeActiveBoard() {
     const gt = getRoomGameType();
     if (gt === 'xiangqi') {
@@ -409,6 +466,8 @@
       checkersBoard.resize();
     } else if (gt === 'firewater') {
       firewaterGame.resize();
+    } else if (gt === 'kitchen') {
+      kitchenGame.resize();
     } else {
       gomokuBoard.resize();
     }
@@ -447,10 +506,12 @@
             ? '中国跳棋'
             : gt === 'firewater'
               ? '森林冰火人'
-              : '五子棋';
+              : gt === 'kitchen'
+                ? '双人萌厨'
+                : '五子棋';
       document.title = `房号 ${roomId} · 木韵${titleGame}（点开直接玩）`;
     } else {
-      document.title = '木韵棋社 · 五子棋 · 象棋 · 跳棋 · 森林冰火人';
+      document.title = '木韵棋社 · 五子棋 · 象棋 · 跳棋 · 冰火人 · 双人萌厨';
     }
   }
 
@@ -465,6 +526,9 @@
     }
     if (isFirewaterRoom()) {
       return `来一起双人闯关森林冰火人！你控冰娃我控火娃，点开直接进房：\n${link}\n房间号：${roomId}`;
+    }
+    if (isKitchenRoom()) {
+      return `来和我开一家「双人萌厨」小馆（迷你胡闹厨房）！切菜煮锅传菜冲三星，点开直接进房：\n${link}\n房间号：${roomId}`;
     }
     const modeLabel =
       state.room && state.room.ruleMode === 'free' ? '休闲无禁手' : '正规赛事（有禁手）';
@@ -638,18 +702,45 @@
         }
         return;
 
+      case 'kc_peer':
+        kitchenGame.applyPeerUpdate(msg);
+        return;
+
+      case 'kc_tick':
+        if (state.room && msg.kitchen) {
+          state.room.kitchen = msg.kitchen;
+          kitchenGame.applyServerTick(msg);
+          renderKitchenHudOnly();
+        }
+        return;
+
+      case 'kc_event':
+        if (state.room && msg.kitchen) {
+          state.room.kitchen = msg.kitchen;
+          kitchenGame.applyServerEvent(msg);
+          renderKitchenHudOnly();
+        }
+        return;
+
+      case 'kc_notice':
+        if (msg.message) showToast(msg.message, 2000);
+        if (msg.effect === 'wrong') sound.playBurnWarn();
+        return;
+
       case 'joined': {
         state.roomId = msg.roomId;
         state.playerId = msg.playerId;
         state.playerToken = msg.playerToken;
         state.room = msg.state;
         state.fwSoloTry = false;
+        state.kcSoloTry = false;
         clearAllBoardSelections();
 
         saveToken(msg.roomId, msg.playerToken);
         updateBrowserUrl(msg.roomId);
         showRoomView();
         syncFirewaterFromRoom(true);
+        syncKitchenFromRoom(true);
         renderRoom();
 
         if (msg.reconnected) {
@@ -693,6 +784,7 @@
     const xiangqiMode = isXiangqiRoom(room);
     const checkersMode = isCheckersRoom(room);
     const fwMode = isFirewaterRoom(room);
+    const kcMode = isKitchenRoom(room);
 
     switch (event.kind) {
       case 'player_joined':
@@ -700,13 +792,47 @@
           state.fwSoloTry = false;
           syncFirewaterFromRoom(true);
         }
+        if (kcMode) {
+          state.kcSoloTry = false;
+          syncKitchenFromRoom(true);
+        }
         if (event.playerId !== state.playerId) {
           sound.playNotice();
           showToast(
-            fwMode
-              ? `「${event.nickname}」加入神殿，双人闯关开始！`
-              : `「${event.nickname}」已加入房间，对局开始！`
+            kcMode
+              ? `「${event.nickname}」加入萌厨小馆，双人营业开始！`
+              : fwMode
+                ? `「${event.nickname}」加入神殿，双人闯关开始！`
+                : `「${event.nickname}」已加入房间，对局开始！`
           );
+        }
+        break;
+
+      case 'kc_restarted':
+        syncKitchenFromRoom(true);
+        showToast(`「${event.byNickname || '主厨'}」重新开始了本关营业`);
+        break;
+
+      case 'kc_level_changed':
+        syncKitchenFromRoom(true);
+        sound.playNotice();
+        showToast(`已切换到第 ${event.levelIndex + 1} 关餐厅`);
+        break;
+
+      case 'kc_roles_swapped':
+        syncKitchenFromRoom(true);
+        sound.playNotice();
+        showToast('双方已互换红帽主厨 / 蓝帽副厨！');
+        break;
+
+      case 'kc_round_finished':
+        syncKitchenFromRoom(false);
+        if (event.stats && event.stats.passed) {
+          sound.playLevelClear();
+          showToast(`🍳 「${event.levelName}」打烊结算：${event.stats.stars} 颗星 · ${event.stats.score} 分！`, 3600);
+        } else {
+          sound.playNotice();
+          showToast(`「${event.levelName}」本局 ${event.stats?.score || 0} 分，再冲一次拿下三星！`, 3200);
         }
         break;
 
@@ -914,10 +1040,10 @@
   function syncFirewaterFromRoom(resetChars = false) {
     if (!state.room || !isFirewaterRoom()) {
       firewaterGame.stop();
-      sound.stopTempleBgm();
+      if (!isKitchenRoom()) sound.stopTempleBgm();
       return;
     }
-    const { self, opponent } = getPlayers();
+    const { self } = getPlayers();
     const names = { 1: '火娃', 2: '冰娃' };
     for (const p of state.room.players) {
       names[p.color] = p.nickname;
@@ -938,6 +1064,60 @@
       sound.stopTempleBgm();
       firewaterGame.render();
     }
+  }
+
+  function syncKitchenFromRoom(resetChefs = false) {
+    if (!state.room || !isKitchenRoom()) {
+      kitchenGame.stop();
+      if (!isFirewaterRoom()) sound.stopKitchenBgm();
+      return;
+    }
+    const { self } = getPlayers();
+    const names = { 1: '红帽主厨', 2: '蓝帽副厨' };
+    for (const p of state.room.players) {
+      names[p.color] = p.nickname;
+    }
+    const isSolo = state.room.status === 'waiting' && state.kcSoloTry;
+    kitchenGame.setSoloMode(isSolo);
+    kitchenGame.applyServerMeta({
+      selfColor: self ? self.color : 1,
+      names,
+      kitchenState: isSolo ? null : state.room.kitchen,
+      resetChefs,
+    });
+    if (state.room.status === 'playing' || isSolo) {
+      kitchenGame.start();
+      sound.startKitchenBgm();
+    } else {
+      kitchenGame.stop();
+      sound.stopKitchenBgm();
+      kitchenGame.render();
+    }
+  }
+
+  function renderKitchenHudOnly() {
+    if (!state.room || !isKitchenRoom()) return;
+    const isSolo = state.room.status === 'waiting' && state.kcSoloTry;
+    const kc = isSolo ? kitchenGame.state : state.room.kitchen;
+    if (!kc) return;
+    const lvl = global.KitchenCore.LEVELS[kc.levelIndex] || global.KitchenCore.LEVELS[0];
+    const stars = global.KitchenCore.computeStars(kc.score || 0, kc.levelIndex);
+    const starText = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+    el.fwLevelTitle.textContent = `第 ${kc.levelIndex + 1} 关 · ${lvl.name}`;
+    el.fwGemsCounter.textContent = `${starText} ${kc.score || 0}分 · 已出${kc.servedCount || 0}盘`;
+  }
+
+  function getKitchenMaxUnlocked() {
+    if (!state.room || !isKitchenRoom()) return 0;
+    const total = global.KitchenCore.LEVELS.length;
+    if (state.room.status === 'waiting' && state.kcSoloTry) {
+      let u = 0;
+      while (u < total - 1 && state.kcSoloCompleted.has(u)) {
+        u += 1;
+      }
+      return u;
+    }
+    return Number(state.room.kitchen?.maxUnlockedLevel) || 0;
   }
 
   function renderFirewaterHudOnly() {
@@ -970,7 +1150,7 @@
   }
 
   function setFirewaterFullscreen(enabled, { landscapeRotate = false } = {}) {
-    const next = Boolean(enabled) && isFirewaterRoom();
+    const next = Boolean(enabled) && isArcadeRoom();
     const isCurrentlyPortrait = global.innerHeight > global.innerWidth;
     const shouldRotate = next && landscapeRotate && isCurrentlyPortrait;
 
@@ -1007,8 +1187,8 @@
       }
     }
 
-    requestAnimationFrame(() => firewaterGame.resize());
-    setTimeout(() => firewaterGame.resize(), 140);
+    requestAnimationFrame(() => resizeActiveBoard());
+    setTimeout(() => resizeActiveBoard(), 140);
   }
 
   // If the phone physically rotates to landscape while manual 90deg rotation is active,
@@ -1034,7 +1214,7 @@
       el.btnFwFullscreen.textContent = '全屏';
       el.btnFwLandscape.classList.remove('active');
       el.btnFwLandscape.textContent = '横屏';
-      requestAnimationFrame(() => firewaterGame.resize());
+      requestAnimationFrame(() => resizeActiveBoard());
     }
   });
 
@@ -1048,7 +1228,11 @@
     state.room = null;
     state.fwSoloTry = false;
     state.fwSoloCompleted.clear();
+    state.kcSoloTry = false;
+    state.kcSoloCompleted.clear();
+    state.kcSoloBestStars = {};
     firewaterGame.stop();
+    kitchenGame.stop();
     sound.stopTempleBgm();
     clearAllBoardSelections();
     closeGenericModal();
@@ -1094,6 +1278,9 @@
     } else if (gameType === 'firewater') {
       badgeEl.className = `stone-badge ${color === 1 ? 'fw-fire' : 'fw-water'}`;
       badgeEl.textContent = color === 1 ? '🔥' : '💧';
+    } else if (gameType === 'kitchen') {
+      badgeEl.className = `stone-badge ${color === 1 ? 'kc-red' : 'kc-blue'}`;
+      badgeEl.textContent = '🍳';
     } else {
       badgeEl.className = `stone-badge ${color === 1 ? 'black' : 'white'}`;
       badgeEl.textContent = '';
@@ -1108,24 +1295,33 @@
     const xiangqiMode = gameType === 'xiangqi';
     const checkersMode = gameType === 'checkers';
     const fwMode = gameType === 'firewater';
+    const kcMode = gameType === 'kitchen';
+    const arcadeMode = fwMode || kcMode;
     const gomokuMode = gameType === 'gomoku';
     const isRenju = gomokuMode && room.ruleMode !== 'free';
     const { self, opponent } = getPlayers();
     const myTurn = isMyTurn();
 
     // Switch visible canvas & board frame mode
-    el.roomView.classList.toggle('firewater-room', fwMode);
+    el.roomView.classList.toggle('firewater-room', arcadeMode);
+    el.roomView.classList.toggle('kitchen-room', kcMode);
     el.boardFrame.classList.toggle('xiangqi-frame', xiangqiMode);
-    el.boardFrame.classList.toggle('firewater-frame', fwMode);
+    el.boardFrame.classList.toggle('firewater-frame', arcadeMode);
+    el.boardFrame.classList.toggle('kitchen-frame', kcMode);
     el.boardCanvas.classList.toggle('hidden', !gomokuMode);
     el.xiangqiCanvas.classList.toggle('hidden', !xiangqiMode);
     el.checkersCanvas.classList.toggle('hidden', !checkersMode);
     el.firewaterCanvas.classList.toggle('hidden', !fwMode);
+    el.kitchenCanvas.classList.toggle('hidden', !kcMode);
 
-    // Firewater-specific HUD & Touch pad
-    el.fwHud.classList.toggle('hidden', !fwMode);
+    // Arcade HUD & Touch pads
+    el.fwHud.classList.toggle('hidden', !arcadeMode);
     el.fwTouchPad.classList.toggle('hidden', !fwMode);
-    el.btnFwSoloTry.classList.toggle('hidden', !fwMode);
+    el.kcTouchPad.classList.toggle('hidden', !kcMode);
+    el.btnFwSoloTry.classList.toggle('hidden', !arcadeMode);
+    el.btnFwSoloTry.textContent = kcMode
+      ? '好友未到？先单人控双厨试玩'
+      : '好友未到？先单人控双角色试玩';
 
     // Header
     el.headerRoomCode.textContent = formatRoomCode(room.roomId);
@@ -1136,17 +1332,20 @@
         ? '等待好友加入跳棋房'
         : fwMode
           ? '等待搭档加入森林神殿'
-          : '等待好友加入五子棋房';
+          : kcMode
+            ? '等待搭档加入萌厨小馆'
+            : '等待好友加入五子棋房';
 
     el.btnToggleForbidden.classList.toggle('hidden', !isRenju);
     el.btnToggleForbidden.classList.toggle('active', state.showForbidden);
-    el.btnToggleHints.classList.toggle('hidden', gomokuMode || fwMode);
+    el.btnToggleHints.classList.toggle('hidden', gomokuMode || arcadeMode);
     el.btnToggleHints.classList.toggle('active', state.showMoveHints);
     el.btnToggleNumbers.classList.toggle('hidden', !gomokuMode);
     el.btnToggleNumbers.classList.toggle('active', state.showNumbers);
 
-    // Waiting overlay (can be dismissed in Firewater solo try mode)
-    const showWaiting = room.status === 'waiting' && !(fwMode && state.fwSoloTry);
+    // Waiting overlay (can be dismissed in Firewater or Kitchen solo try mode)
+    const showWaiting =
+      room.status === 'waiting' && !(fwMode && state.fwSoloTry) && !(kcMode && state.kcSoloTry);
     el.waitingOverlay.classList.toggle('hidden', !showWaiting);
 
     const campProgress = room.campProgress || { 1: 0, 2: 0 };
@@ -1163,13 +1362,15 @@
         el.selfRole.textContent = `${self.color === 1 ? '红方 · 先手' : '蓝方 · 后手'} · 归位 ${done}/10 · ${modeTag}`;
       } else if (fwMode) {
         el.selfRole.textContent = `${self.color === 1 ? '火娃（踏熔岩 · 怕冰水）' : '冰娃（渡冰水 · 怕熔岩）'}`;
+      } else if (kcMode) {
+        el.selfRole.textContent = `${self.color === 1 ? '红帽主厨 · 双人协作营业' : '蓝帽副厨 · 双人协作营业'}`;
       } else {
         const ruleShort = isRenju ? '赛事禁手' : '无禁手';
         el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
       }
       el.selfScore.textContent = String(self.score);
-      el.selfCard.classList.toggle('active-turn', !fwMode && room.status === 'playing' && room.turn === self.color);
-      el.selfTurnBadge.classList.toggle('hidden', fwMode || !(room.status === 'playing' && room.turn === self.color));
+      el.selfCard.classList.toggle('active-turn', !arcadeMode && room.status === 'playing' && room.turn === self.color);
+      el.selfTurnBadge.classList.toggle('hidden', arcadeMode || !(room.status === 'playing' && room.turn === self.color));
       el.selfCheckTag.classList.toggle(
         'hidden',
         !(xiangqiMode && room.status === 'playing' && room.inCheck && room.turn === self.color)
@@ -1187,15 +1388,17 @@
         el.opponentRole.textContent = `${opponent.color === 1 ? '红方 · 先手' : '蓝方 · 后手'} · 归位 ${done}/10`;
       } else if (fwMode) {
         el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 火娃' : '搭档 · 冰娃';
+      } else if (kcMode) {
+        el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 红帽主厨' : '搭档 · 蓝帽副厨';
       } else {
         el.opponentRole.textContent = opponent.color === 1 ? '黑棋 · 先手' : '白棋 · 后手';
       }
       el.opponentScore.textContent = String(opponent.score);
       el.opponentOnlineTag.classList.toggle('hidden', opponent.connected);
-      el.opponentCard.classList.toggle('active-turn', !fwMode && room.status === 'playing' && room.turn === opponent.color);
+      el.opponentCard.classList.toggle('active-turn', !arcadeMode && room.status === 'playing' && room.turn === opponent.color);
       el.opponentTurnBadge.classList.toggle(
         'hidden',
-        fwMode || !(room.status === 'playing' && room.turn === opponent.color && opponent.connected)
+        arcadeMode || !(room.status === 'playing' && room.turn === opponent.color && opponent.connected)
       );
       el.opponentCheckTag.classList.toggle(
         'hidden',
@@ -1203,7 +1406,7 @@
       );
     } else {
       const oppColor = self && self.color === 1 ? 2 : 1;
-      el.opponentName.textContent = fwMode ? '等待搭档加入...' : '等待好友加入...';
+      el.opponentName.textContent = arcadeMode ? '等待搭档加入...' : '等待好友加入...';
       renderStoneBadge(el.opponentStone, gameType, oppColor);
       el.opponentRole.textContent = xiangqiMode
         ? oppColor === 2
@@ -1217,9 +1420,13 @@
             ? oppColor === 2
               ? '搭档 · 冰娃'
               : '搭档 · 火娃'
-            : oppColor === 2
-              ? '白棋 · 后手'
-              : '黑棋 · 先手';
+            : kcMode
+              ? oppColor === 2
+                ? '搭档 · 蓝帽副厨'
+                : '搭档 · 红帽主厨'
+              : oppColor === 2
+                ? '白棋 · 后手'
+                : '黑棋 · 先手';
       el.opponentScore.textContent = '0';
       el.opponentOnlineTag.classList.add('hidden');
       el.opponentCheckTag.classList.add('hidden');
@@ -1239,6 +1446,7 @@
         const maxUnlocked = getFirewaterMaxUnlocked();
 
         el.fwHudLevels.querySelectorAll('.fw-mini-lvl').forEach((btn) => {
+          btn.classList.remove('hidden');
           const idx = Number(btn.dataset.level);
           const isUnlocked = idx <= maxUnlocked;
           const isCleared = completedSet.has(idx);
@@ -1295,6 +1503,81 @@
       if (isSolo) {
         const cur = firewaterGame.getControlledColor();
         el.btnFwSoloSwitch.textContent = cur === 1 ? '当前：火娃 · 点此切冰娃' : '当前：冰娃 · 点此切火娃';
+      }
+
+      el.confirmMoveBar.classList.add('hidden');
+      el.swapBar.classList.add('hidden');
+      el.resultBanner.classList.add('hidden');
+    } else if (kcMode) {
+      const isSolo = room.status === 'waiting' && state.kcSoloTry;
+      const kc = isSolo ? kitchenGame.state : room.kitchen;
+      const totalLevels = global.KitchenCore.LEVELS.length;
+      if (kc) {
+        renderKitchenHudOnly();
+        const completedSet = isSolo
+          ? state.kcSoloCompleted
+          : new Set(kc.completedLevels || []);
+        const bestStars = isSolo ? state.kcSoloBestStars : (kc.bestStars || {});
+        const maxUnlocked = getKitchenMaxUnlocked();
+
+        el.fwHudLevels.querySelectorAll('.fw-mini-lvl').forEach((btn) => {
+          const idx = Number(btn.dataset.level);
+          const inRange = idx < totalLevels;
+          btn.classList.toggle('hidden', !inRange);
+          if (!inRange) return;
+          const isUnlocked = idx <= maxUnlocked;
+          const isCleared = completedSet.has(idx);
+          btn.classList.toggle('active', idx === kc.levelIndex);
+          btn.classList.toggle('cleared', isCleared);
+          btn.classList.toggle('locked', !isUnlocked);
+          if (!isUnlocked) {
+            btn.textContent = `🔒${idx + 1}`;
+          } else if (bestStars[idx]) {
+            btn.textContent = `${'★'.repeat(bestStars[idx])}${idx + 1}`;
+          } else {
+            btn.textContent = String(idx + 1);
+          }
+        });
+
+        const isFinished = kc.roundStatus === 'finished';
+        el.fwClearOverlay.classList.toggle('hidden', !isFinished);
+        if (isFinished) {
+          const stats = kc.roundStats || {
+            score: kc.score,
+            stars: global.KitchenCore.computeStars(kc.score, kc.levelIndex),
+            servedCount: kc.servedCount,
+            maxCombo: kc.maxCombo,
+            passed: global.KitchenCore.computeStars(kc.score, kc.levelIndex) >= 1,
+          };
+          const hasNext = kc.levelIndex + 1 < totalLevels;
+          const canAdvance = hasNext && stats.passed;
+
+          el.fwClearMedal.textContent = stats.stars === 3 ? '🏆' : stats.passed ? '🍳' : '😅';
+          el.fwClearStars.querySelectorAll('.fw-star').forEach((star, i) => {
+            star.classList.toggle('lit', i < stats.stars);
+          });
+
+          if (!stats.passed) {
+            el.fwClearTitle.textContent = `第 ${kc.levelIndex + 1} 关差一点点！`;
+          } else if (!hasNext) {
+            el.fwClearTitle.textContent = '🎉 全部 4 家星级餐厅通关！';
+          } else {
+            el.fwClearTitle.textContent = `第 ${kc.levelIndex + 1} 关圆满打烊！`;
+          }
+
+          el.fwClearSub.textContent = `总分 ${stats.score} · 成功出餐 ${stats.servedCount} 盘 · 最高 ${stats.maxCombo} 连击${canAdvance ? ` · 已解锁第 ${kc.levelIndex + 2} 关` : ''}`;
+          el.btnFwNext.classList.toggle('hidden', !canAdvance);
+          if (canAdvance) {
+            el.btnFwNext.textContent = `进入第 ${kc.levelIndex + 2} 关 →`;
+          }
+        }
+      }
+
+      el.btnKcSoloSwitch.classList.toggle('hidden', !isSolo);
+      if (isSolo) {
+        const cur = kitchenGame.getControlledColor();
+        el.btnKcSoloSwitch.textContent =
+          cur === 1 ? '红帽 → 切蓝帽' : '蓝帽 → 切红帽';
       }
 
       el.confirmMoveBar.classList.add('hidden');
@@ -1433,8 +1716,8 @@
       closeGenericModal();
     }
 
-    // Result banner (board games only; Firewater uses fwClearBar)
-    if (!fwMode && room.status === 'finished') {
+    // Result banner (board games only; Firewater & Kitchen use fwClearOverlay)
+    if (!arcadeMode && room.status === 'finished') {
       const winnerPlayer = room.players.find((p) => p.color === room.winner);
       const reasonMap = {
         five: '五子连珠',
@@ -1491,7 +1774,7 @@
       !req
     );
 
-    if (fwMode) {
+    if (arcadeMode) {
       el.btnUndo.classList.add('hidden');
       el.btnDraw.classList.add('hidden');
       el.btnResign.classList.add('hidden');
@@ -1499,7 +1782,11 @@
       el.btnConfirmMode.classList.add('hidden');
       el.btnFwRestart.classList.remove('hidden');
       el.btnFwSwap.classList.remove('hidden');
-      el.btnFwSwapLabel.textContent = room.status === 'waiting' && state.fwSoloTry ? '切换火/冰' : '换角色';
+      if (kcMode) {
+        el.btnFwSwapLabel.textContent = room.status === 'waiting' && state.kcSoloTry ? '切换红/蓝厨' : '换角色';
+      } else {
+        el.btnFwSwapLabel.textContent = room.status === 'waiting' && state.fwSoloTry ? '切换火/冰' : '换角色';
+      }
     } else if (room.status === 'finished') {
       el.btnFwRestart.classList.add('hidden');
       el.btnFwSwap.classList.add('hidden');
@@ -1692,7 +1979,9 @@
           ? 'checkers'
           : type === 'firewater'
             ? 'firewater'
-            : 'gomoku';
+            : type === 'kitchen'
+              ? 'kitchen'
+              : 'gomoku';
     const gt = state.selectedGameType;
 
     el.btnGameGomoku.classList.toggle('active', gt === 'gomoku');
@@ -1703,11 +1992,14 @@
     el.btnGameCheckers.setAttribute('aria-selected', String(gt === 'checkers'));
     el.btnGameFirewater.classList.toggle('active', gt === 'firewater');
     el.btnGameFirewater.setAttribute('aria-selected', String(gt === 'firewater'));
+    el.btnGameKitchen.classList.toggle('active', gt === 'kitchen');
+    el.btnGameKitchen.setAttribute('aria-selected', String(gt === 'kitchen'));
 
     el.gomokuRuleSection.classList.toggle('hidden', gt !== 'gomoku');
     el.xiangqiRuleNote.classList.toggle('hidden', gt !== 'xiangqi');
     el.checkersRuleSection.classList.toggle('hidden', gt !== 'checkers');
     el.firewaterRuleSection.classList.toggle('hidden', gt !== 'firewater');
+    el.kitchenRuleSection.classList.toggle('hidden', gt !== 'kitchen');
 
     el.btnCreateRoom.textContent =
       gt === 'xiangqi'
@@ -1716,7 +2008,9 @@
           ? '创建跳棋房间 · 邀好友'
           : gt === 'firewater'
             ? '创建冰火人房间 · 邀搭档'
-            : '创建五子棋房间 · 邀好友';
+            : gt === 'kitchen'
+              ? '创建双人萌厨房间 · 邀搭档'
+              : '创建五子棋房间 · 邀好友';
   }
 
   function setRuleMode(mode) {
@@ -1741,6 +2035,7 @@
   el.btnGameXiangqi.addEventListener('click', () => setGameType('xiangqi'));
   el.btnGameCheckers.addEventListener('click', () => setGameType('checkers'));
   el.btnGameFirewater.addEventListener('click', () => setGameType('firewater'));
+  el.btnGameKitchen.addEventListener('click', () => setGameType('kitchen'));
   el.btnRuleRenju.addEventListener('click', () => setRuleMode('renju'));
   el.btnRuleFree.addEventListener('click', () => setRuleMode('free'));
   el.btnCheckersClassic.addEventListener('click', () => setCheckersRule('classic'));
@@ -2085,9 +2380,175 @@
 
   global.addEventListener('blur', () => {
     firewaterGame.clearInputs();
+    kitchenGame.clearInputs();
+  });
+
+  // ==================== MINI OVERCOOKED (KITCHEN) CONTROLS ====================
+  // Smooth 360-degree virtual joystick with automatic 90deg CW inverse rotation support!
+  let joyPointerId = null;
+  function updateJoystickFromEvent(e) {
+    const rect = el.kcJoyBase.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const rawDx = e.clientX - cx;
+    const rawDy = e.clientY - cy;
+    // Transform screen drag vector into local kitchen space when rotated 90deg CW!
+    const lx = state.fwLandscapeRot ? rawDy : rawDx;
+    const ly = state.fwLandscapeRot ? -rawDx : rawDy;
+
+    const maxR = Math.max(24, Math.min(rect.width, rect.height) * 0.34);
+    const dist = Math.hypot(lx, ly);
+    const clamped = Math.min(dist, maxR);
+    const nx = dist > 2 ? (lx / dist) * (clamped / maxR) : 0;
+    const ny = dist > 2 ? (ly / dist) * (clamped / maxR) : 0;
+
+    kitchenGame.setJoystick(nx, ny);
+    el.kcJoyKnob.style.transform = `translate(${(nx * maxR).toFixed(1)}px, ${(ny * maxR).toFixed(1)}px)`;
+  }
+
+  function resetJoystick() {
+    joyPointerId = null;
+    kitchenGame.setJoystick(0, 0);
+    el.kcJoyKnob.style.transform = 'translate(0px, 0px)';
+  }
+
+  el.kcJoyBase.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sound.unlock();
+    joyPointerId = e.pointerId;
+    if (el.kcJoyBase.setPointerCapture) {
+      try {
+        el.kcJoyBase.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    updateJoystickFromEvent(e);
+  });
+
+  el.kcJoyBase.addEventListener('pointermove', (e) => {
+    if (joyPointerId !== e.pointerId) return;
+    e.preventDefault();
+    updateJoystickFromEvent(e);
+  });
+
+  el.kcJoyBase.addEventListener('pointerup', (e) => {
+    if (joyPointerId === e.pointerId) resetJoystick();
+  });
+  el.kcJoyBase.addEventListener('pointercancel', resetJoystick);
+  el.kcJoyBase.addEventListener('lostpointercapture', resetJoystick);
+
+  el.btnKcInteract.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sound.unlock();
+    el.btnKcInteract.classList.add('pressed');
+    kitchenGame.triggerInteract();
+    if (state.kcSoloTry) renderKitchenHudOnly();
+  });
+  el.btnKcInteract.addEventListener('pointerup', () => el.btnKcInteract.classList.remove('pressed'));
+  el.btnKcInteract.addEventListener('pointercancel', () => el.btnKcInteract.classList.remove('pressed'));
+
+  el.btnKcWork.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sound.unlock();
+    el.btnKcWork.classList.add('pressed');
+    kitchenGame.workHolding = true;
+    kitchenGame._workRepeatAt = performance.now();
+    kitchenGame.triggerWorkOrDash(true);
+  });
+  const releaseKcWork = () => {
+    el.btnKcWork.classList.remove('pressed');
+    kitchenGame.workHolding = false;
+  };
+  el.btnKcWork.addEventListener('pointerup', releaseKcWork);
+  el.btnKcWork.addEventListener('pointercancel', releaseKcWork);
+  el.btnKcWork.addEventListener('lostpointercapture', releaseKcWork);
+
+  // Periodically refresh contextual work button label ("切 菜" / "洗 盘" / "切 / 冲") & solo HUD
+  setInterval(() => {
+    if (isKitchenRoom() && kitchenGame.active) {
+      const hint = kitchenGame.getActionButtonHint();
+      if (el.btnKcWork.textContent !== hint) {
+        el.btnKcWork.textContent = hint;
+      }
+      if (state.kcSoloTry) {
+        renderKitchenHudOnly();
+      }
+    }
+  }, 180);
+
+  global.addEventListener('keydown', (e) => {
+    if (!isKitchenRoom() || !kitchenGame.active) return;
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+
+    const code = e.code;
+    if (code === 'ArrowLeft' || code === 'KeyA') {
+      e.preventDefault();
+      kitchenGame.setKeyInput('left', true);
+    } else if (code === 'ArrowRight' || code === 'KeyD') {
+      e.preventDefault();
+      kitchenGame.setKeyInput('right', true);
+    } else if (code === 'ArrowUp' || code === 'KeyW') {
+      e.preventDefault();
+      kitchenGame.setKeyInput('up', true);
+    } else if (code === 'ArrowDown' || code === 'KeyS') {
+      e.preventDefault();
+      kitchenGame.setKeyInput('down', true);
+    } else if (code === 'Space' || code === 'KeyE') {
+      e.preventDefault();
+      if (!e.repeat) {
+        kitchenGame.triggerInteract();
+        if (state.kcSoloTry) renderKitchenHudOnly();
+      }
+    } else if (code === 'KeyF' || code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyJ') {
+      e.preventDefault();
+      if (!e.repeat) {
+        kitchenGame.workHolding = true;
+        kitchenGame._workRepeatAt = performance.now();
+        kitchenGame.triggerWorkOrDash(true);
+      }
+    } else if (code === 'KeyR') {
+      e.preventDefault();
+      if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
+        kitchenGame.loadLevel(kitchenGame.levelIndex, null, { resetChefs: true });
+        renderRoom();
+      } else {
+        sendWS({ type: 'kc_restart' });
+      }
+    } else if (code === 'Tab' || code === 'KeyQ') {
+      if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
+        e.preventDefault();
+        kitchenGame.switchSoloRole();
+        renderRoom();
+      }
+    }
+  });
+
+  global.addEventListener('keyup', (e) => {
+    if (!isKitchenRoom()) return;
+    const code = e.code;
+    if (code === 'ArrowLeft' || code === 'KeyA') kitchenGame.setKeyInput('left', false);
+    else if (code === 'ArrowRight' || code === 'KeyD') kitchenGame.setKeyInput('right', false);
+    else if (code === 'ArrowUp' || code === 'KeyW') kitchenGame.setKeyInput('up', false);
+    else if (code === 'ArrowDown' || code === 'KeyS') kitchenGame.setKeyInput('down', false);
+    else if (code === 'KeyF' || code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyJ') {
+      kitchenGame.workHolding = false;
+    }
+  });
+
+  el.btnKcSoloSwitch.addEventListener('click', () => {
+    kitchenGame.switchSoloRole();
+    renderRoom();
   });
 
   el.btnFwSoloTry.addEventListener('click', () => {
+    if (isKitchenRoom()) {
+      state.kcSoloTry = true;
+      syncKitchenFromRoom(true);
+      renderRoom();
+      showToast('已进入双人萌厨单人试玩，可随时切换红帽/蓝帽；搭档点链接加入后自动开始双人营业！', 3200);
+      return;
+    }
     state.fwSoloTry = true;
     syncFirewaterFromRoom(true);
     renderRoom();
@@ -2099,19 +2560,30 @@
     renderRoom();
   });
 
-  el.btnFwHudRestart.addEventListener('click', () => {
+  function triggerArcadeRestart() {
+    if (isKitchenRoom()) {
+      if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
+        kitchenGame.loadLevel(kitchenGame.levelIndex, null, { resetChefs: true });
+        renderRoom();
+      } else {
+        sendWS({ type: 'kc_restart' });
+      }
+      return;
+    }
     if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
       firewaterGame.loadLevel(firewaterGame.levelIndex, null, { resetChars: true });
       renderRoom();
     } else {
       sendWS({ type: 'fw_restart' });
     }
-  });
+  }
+
+  el.btnFwHudRestart.addEventListener('click', triggerArcadeRestart);
 
   el.btnFwBgm.addEventListener('click', () => {
     const on = sound.toggleBgm();
     renderRoom();
-    showToast(on ? '已开启神殿背景音乐 🎵' : '已关闭背景音乐');
+    showToast(on ? (isKitchenRoom() ? '已开启厨房欢快配乐 🎵' : '已开启神殿背景音乐 🎵') : '已关闭背景音乐');
   });
 
   el.btnFwLandscape.addEventListener('click', () => {
@@ -2138,6 +2610,22 @@
     const btn = e.target.closest('.fw-mini-lvl');
     if (!btn) return;
     const idx = Number(btn.dataset.level) || 0;
+
+    if (isKitchenRoom()) {
+      const maxUnlocked = getKitchenMaxUnlocked();
+      if (idx > maxUnlocked) {
+        showToast(`请先在第 ${maxUnlocked + 1} 关拿到至少 1 颗星，才能解锁第 ${idx + 1} 关！`);
+        return;
+      }
+      if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
+        kitchenGame.loadLevel(idx, null, { resetChefs: true });
+        renderRoom();
+      } else {
+        sendWS({ type: 'kc_select_level', levelIndex: idx });
+      }
+      return;
+    }
+
     const maxUnlocked = getFirewaterMaxUnlocked();
     if (idx > maxUnlocked) {
       showToast(`请先通过第 ${maxUnlocked + 1} 关，才能解锁第 ${idx + 1} 关！`);
@@ -2156,25 +2644,20 @@
     }
   });
 
-  el.btnFwRestart.addEventListener('click', () => {
-    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
-      firewaterGame.loadLevel(firewaterGame.levelIndex, null, { resetChars: true });
-      renderRoom();
-    } else {
-      sendWS({ type: 'fw_restart' });
-    }
-  });
-
-  el.btnFwReplay.addEventListener('click', () => {
-    if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
-      firewaterGame.loadLevel(firewaterGame.levelIndex, null, { resetChars: true });
-      renderRoom();
-    } else {
-      sendWS({ type: 'fw_restart' });
-    }
-  });
+  el.btnFwRestart.addEventListener('click', triggerArcadeRestart);
+  el.btnFwReplay.addEventListener('click', triggerArcadeRestart);
 
   el.btnFwNext.addEventListener('click', () => {
+    if (isKitchenRoom()) {
+      const nextIdx = Math.min(global.KitchenCore.LEVELS.length - 1, kitchenGame.levelIndex + 1);
+      if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
+        kitchenGame.loadLevel(nextIdx, null, { resetChefs: true });
+        renderRoom();
+      } else {
+        sendWS({ type: 'kc_select_level', levelIndex: nextIdx });
+      }
+      return;
+    }
     const nextIdx = Math.min(global.FirewaterLevels.LEVELS.length - 1, firewaterGame.levelIndex + 1);
     if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
       firewaterGame.loadLevel(nextIdx, null, { resetChars: true });
@@ -2189,6 +2672,15 @@
   });
 
   el.btnFwSwap.addEventListener('click', () => {
+    if (isKitchenRoom()) {
+      if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
+        kitchenGame.switchSoloRole();
+        renderRoom();
+      } else {
+        sendWS({ type: 'kc_swap_roles' });
+      }
+      return;
+    }
     if (state.room && state.room.status === 'waiting' && state.fwSoloTry) {
       firewaterGame.switchSoloRole();
       renderRoom();
@@ -2213,6 +2705,8 @@
               : '好友邀请你下中国跳棋（经典标准跳）';
         } else if (info.gameType === 'firewater') {
           el.inviteEntryBadge.textContent = '搭档邀请你玩森林冰火人';
+        } else if (info.gameType === 'kitchen') {
+          el.inviteEntryBadge.textContent = '搭档邀请你一起开「双人萌厨」小馆';
         } else {
           el.inviteEntryBadge.textContent =
             info.ruleMode === 'free' ? '好友邀请你下五子棋（无禁手）' : '好友邀请你下五子棋（正规赛事）';

@@ -13,6 +13,7 @@
       this.ctx = null;
 
       this._bgmActive = false;
+      this._bgmTrack = 'temple'; // 'temple' | 'kitchen'
       this._bgmTimer = null;
       this._bgmStep = 0;
       this._bgmLoopCount = 0;
@@ -73,7 +74,28 @@
     }
 
     startTempleBgm() {
+      const changed = this._bgmTrack !== 'temple';
+      this._bgmTrack = 'temple';
       this._bgmActive = true;
+      if (changed) {
+        this._stopBgmTimer();
+        this._bgmStep = 0;
+        this._bgmLoopCount = 0;
+      }
+      if (this.enabled && this.bgmEnabled) {
+        this._startBgmLoop();
+      }
+    }
+
+    startKitchenBgm() {
+      const changed = this._bgmTrack !== 'kitchen';
+      this._bgmTrack = 'kitchen';
+      this._bgmActive = true;
+      if (changed) {
+        this._stopBgmTimer();
+        this._bgmStep = 0;
+        this._bgmLoopCount = 0;
+      }
       if (this.enabled && this.bgmEnabled) {
         this._startBgmLoop();
       }
@@ -84,6 +106,10 @@
       this._stopBgmTimer();
       this._bgmStep = 0;
       this._bgmLoopCount = 0;
+    }
+
+    stopKitchenBgm() {
+      this.stopTempleBgm();
     }
 
     pauseTempleBgmForVisibility() {
@@ -584,6 +610,80 @@
       }
     }
 
+    // Cheerful Parisian Bistro / Cozy Kitchen Jazz-Marimba 8-bar loop (C Major -> Am7 -> Fmaj7 -> G7!)
+    _scheduleKitchenBgmStep(ctx, step, time, stepDur, loopCount) {
+      const N = {
+        G2: 98.00, A2: 110.00, B2: 123.47, C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00,
+        A3: 220.00, B3: 246.94, C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00,
+        A4: 440.00, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00,
+      };
+      const bar = Math.floor(step / 8);
+      const beat = step % 8;
+
+      // Bouncy upbeat walking/pizzicato bass
+      const bassSteps = {
+        0: N.C3, 4: N.G2, 6: N.A2,
+        8: N.A2, 12: N.E3, 14: N.G2,
+        16: N.F3, 20: N.C3, 22: N.D3,
+        24: N.G2, 28: N.D3, 30: N.B2,
+        32: N.E3, 36: N.B2, 38: N.A2,
+        40: N.A2, 44: N.E3, 46: N.G2,
+        48: N.F3, 52: N.D3, 54: N.G2,
+        56: N.G2, 60: N.C3, 62: N.G2,
+      };
+      if (bassSteps[step]) {
+        this._playBass(ctx, bassSteps[step], time, 0.38, 0.082);
+      }
+
+      // Crisp off-beat accordion/guitar comping chord chops (beats 2 and 6)
+      const compChords = [
+        [N.E4, N.G4, N.C5], // Bar 1: C
+        [N.E4, N.G4, N.C5], // Bar 2: Am7
+        [N.F4, N.A4, N.C5], // Bar 3: F
+        [N.F4, N.G4, N.B4], // Bar 4: G7
+        [N.E4, N.G4, N.B4], // Bar 5: Em7
+        [N.E4, N.A4, N.C5], // Bar 6: Am
+        [N.F4, N.A4, N.D5], // Bar 7: Dm7
+        [N.F4, N.G4, N.B4], // Bar 8: G7 -> C
+      ];
+      if (beat === 2 || beat === 6) {
+        for (const cf of compChords[bar]) {
+          this._playHarp(ctx, cf, time, 0.032, beat === 2 ? -0.22 : 0.22);
+        }
+      }
+
+      // Playful whistling/marimba kitchen melody
+      const mel = {
+        // Section A: Sunny bistro prep!
+        0:  [N.E5, 0.9], 1:  [N.G5, 0.9], 2:  [N.E5, 0.9], 4:  [N.C5, 1.4], 6:  [N.D5, 0.9], 7:  [N.E5, 0.9],
+        8:  [N.C5, 1.4], 10: [N.A4, 0.9], 12: [N.E5, 1.4], 14: [N.D5, 0.9], 15: [N.C5, 0.9],
+        16: [N.A4, 0.9], 17: [N.C5, 0.9], 18: [N.F5, 1.4], 20: [N.E5, 0.9], 22: [N.D5, 0.9], 23: [N.C5, 0.9],
+        24: [N.D5, 2.2], 28: [N.G4, 0.9], 30: [N.B4, 0.9], 31: [N.D5, 0.9],
+        // Section B: Hurry, orders are flying!
+        32: [N.G5, 1.3], 34: [N.E5, 0.9], 35: [N.D5, 0.9], 36: [N.E5, 1.4], 38: [N.G5, 1.4],
+        40: [N.A5, 1.4], 42: [N.G5, 0.9], 43: [N.E5, 0.9], 44: [N.C5, 1.8], 46: [N.D5, 0.9], 47: [N.E5, 0.9],
+        48: [N.F5, 1.4], 50: [N.E5, 0.9], 51: [N.D5, 0.9], 52: [N.C5, 1.4], 54: [N.A4, 0.9], 55: [N.D5, 0.9],
+        56: [N.B4, 1.4], 58: [N.D5, 0.9], 59: [N.G5, 0.9], 60: [N.C5, 2.8],
+      };
+      if (mel[step]) {
+        const [f, d] = mel[step];
+        this._playHarp(ctx, f, time, 0.064, (beat % 2 === 0) ? -0.1 : 0.1);
+        if (loopCount % 2 === 1 && bar >= 4) {
+          this._playFlute(ctx, f, time, d * stepDur, 0.044);
+        }
+      }
+
+      // Light bistro woodblock & brush shaker groove
+      if (beat === 0 || beat === 4) {
+        this._playPerc(ctx, 'bongoLow', time);
+      } else if (beat === 2 || beat === 6) {
+        this._playPerc(ctx, 'bongoHigh', time);
+      }
+      if (beat % 2 === 1) {
+        this._playPerc(ctx, 'shaker', time);
+      }
+    }
+
     _startBgmLoop() {
       if (this._bgmTimer) return;
       const ctx = this._ensureContext();
@@ -599,7 +699,7 @@
         bus.gain.value = 0.92;
       }
 
-      const STEP_DUR = 0.268; // ~112 BPM eighth-note grid (warm, flowing, relaxing)
+      const STEP_DUR = this._bgmTrack === 'kitchen' ? 0.242 : 0.268;
       this._bgmNextTime = ctx.currentTime + 0.06;
 
       this._bgmTimer = setInterval(() => {
@@ -618,7 +718,11 @@
 
         // Sample-accurate 140ms lookahead scheduler (zero timer jitter!)
         while (this._bgmNextTime < activeCtx.currentTime + 0.14) {
-          this._scheduleBgmStep(activeCtx, this._bgmStep, this._bgmNextTime, STEP_DUR, this._bgmLoopCount);
+          if (this._bgmTrack === 'kitchen') {
+            this._scheduleKitchenBgmStep(activeCtx, this._bgmStep, this._bgmNextTime, STEP_DUR, this._bgmLoopCount);
+          } else {
+            this._scheduleBgmStep(activeCtx, this._bgmStep, this._bgmNextTime, STEP_DUR, this._bgmLoopCount);
+          }
           this._bgmNextTime += STEP_DUR;
           this._bgmStep += 1;
           if (this._bgmStep >= 64) {
@@ -1014,6 +1118,157 @@
         gain.connect(ctx.destination);
         osc.start(now + 0.34);
         osc.stop(now + 1.5);
+      });
+    }
+
+    // ==================== MINI OVERCOOKED KITCHEN SFX ====================
+    playChop() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(115, now + 0.045);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+
+    playPickup() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.06);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.1, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    }
+
+    playDrop() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(280, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.055);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.07);
+    }
+
+    playSizzle() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this._getNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 3200;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      src.connect(hp);
+      hp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.25);
+    }
+
+    // Classic brass counter service bell DING + happy chord!
+    playServeBell() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [1318.51, 2637.02].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(idx === 0 ? 0.16 : 0.06, now + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.58);
+      });
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        const start = now + 0.07 + idx * 0.045;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.08, start + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.26);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.28);
+      });
+    }
+
+    playDash() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this._getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(900, now);
+      bp.frequency.exponentialRampToValueAtTime(2200, now + 0.11);
+      bp.Q.value = 1.6;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.09, now + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.14);
+    }
+
+    playBurnWarn() {
+      const ctx = this._ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [880, 880].forEach((freq, idx) => {
+        const start = now + idx * 0.11;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.09, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.08);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.09);
       });
     }
 

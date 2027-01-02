@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f5efe4" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <meta property="og:title" content="木韵棋社 · 五子棋 · 象棋 · 跳棋 · 森林冰火人" />
-  <meta property="og:description" content="点开即玩，无需下载！微信好友实时联机：正规五子棋、中国象棋、中国跳棋、双人森林冰火人。" />
+  <meta property="og:title" content="木韵棋社 · 五子棋 · 象棋 · 跳棋 · 冰火人 · 双人萌厨" />
+  <meta property="og:description" content="点开即玩，无需下载！微信好友实时联机：正规五子棋、中国象棋、中国跳棋、森林冰火人、双人萌厨（迷你胡闹厨房）。" />
   <meta property="og:type" content="website" />
-  <title>木韵棋社 · 五子棋 · 象棋 · 跳棋 · 森林冰火人</title>
+  <title>木韵棋社 · 五子棋 · 象棋 · 跳棋 · 冰火人 · 双人萌厨</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -24,7 +24,7 @@
         <header class="brand-header">
           <img src="/icon.svg" alt="木韵棋社" class="brand-logo" width="64" height="64" />
           <h1 class="brand-title">木韵棋社</h1>
-          <p class="brand-subtitle">五子棋 · 象棋 · 跳棋 · 森林冰火人 · 微信联机</p>
+          <p class="brand-subtitle">五子棋 · 象棋 · 跳棋 · 冰火人 · 双人萌厨 · 微信联机</p>
         </header>
 
         <!-- Direct invite banner when opened via ?room=XXXXXX -->
@@ -110,6 +110,19 @@
                   <span class="game-tab-sub">双人 6 关机关</span>
                 </span>
               </button>
+              <button
+                id="btn-game-kitchen"
+                class="game-tab game-tab-featured"
+                type="button"
+                role="tab"
+                aria-selected="false"
+              >
+                <span class="game-tab-icon kitchen-icon">🍳</span>
+                <span class="game-tab-info">
+                  <span class="game-tab-title">双人萌厨 <span class="tab-new-pill">情侣推荐</span></span>
+                  <span class="game-tab-sub">迷你胡闹厨房 · 4 关切菜煮锅传菜冲三星</span>
+                </span>
+              </button>
             </div>
           </div>
 
@@ -188,6 +201,23 @@
             </div>
             <div class="xiangqi-note fw-rule-note">
               6 大神殿机关（弹跳垫、上升风道、符文传送门、双向传送带、巡逻浮台、双锁金门），逐关解锁，支持全屏与横屏畅玩！
+            </div>
+          </div>
+
+          <!-- Kitchen (Mini Overcooked) coop info -->
+          <div id="kitchen-rule-section" class="rule-section hidden">
+            <span class="field-label">厨房闯关进度（4 大主题餐厅 · 获 1 星解锁下一关）</span>
+            <div class="fw-journey-preview">
+              <span class="fw-journey-step active">1. 阳光沙拉吧</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒2. 暖心浓汤屋</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒3. 默契传菜岛</span>
+              <span class="fw-journey-arrow">→</span>
+              <span class="fw-journey-step">🔒4. 星级海鲜坊</span>
+            </div>
+            <div class="xiangqi-note fw-rule-note">
+              房主控红帽主厨、搭档控蓝帽副厨！切菜、熬汤、煎肉、传菜、洗盘齐上阵，支持横屏摇杆与单人双厨试玩。
             </div>
           </div>
 
@@ -328,6 +358,7 @@
           <canvas id="xiangqi-canvas" class="hidden" aria-label="中国象棋棋盘"></canvas>
           <canvas id="checkers-canvas" class="hidden" aria-label="中国跳棋棋盘"></canvas>
           <canvas id="firewater-canvas" class="hidden" aria-label="森林冰火人神殿"></canvas>
+          <canvas id="kitchen-canvas" class="hidden" aria-label="双人萌厨厨房"></canvas>
 
           <!-- Dramatic transient Check Stamp for Chinese Chess -->
           <div id="check-callout" class="check-callout hidden" aria-hidden="true">将 军 ！</div>
@@ -385,6 +416,24 @@
             <span class="fw-kbd-hint">键盘: A/D 或 ←/→ 移动 · W/↑/空格 跳跃</span>
           </div>
           <button id="btn-fw-jump" class="fw-pad-btn fw-jump-btn" type="button" aria-label="跳跃">跳 跃</button>
+        </div>
+
+        <!-- Kitchen (Mini Overcooked) Virtual Joystick + Action Buttons -->
+        <div id="kc-touch-pad" class="kc-touch-pad hidden">
+          <div id="kc-joy-base" class="kc-joy-base" aria-label="移动摇杆">
+            <div class="kc-joy-ring"></div>
+            <div id="kc-joy-knob" class="kc-joy-knob"></div>
+          </div>
+          <div class="fw-pad-center">
+            <button id="btn-kc-solo-switch" class="btn btn-secondary btn-sm hidden" type="button">
+              当前：红帽主厨 · 点此切蓝帽
+            </button>
+            <span class="fw-kbd-hint">键盘: WASD/方向键 移动 · 空格/E 拿放 · F/Shift 切菜冲刺</span>
+          </div>
+          <div class="kc-action-btns">
+            <button id="btn-kc-work" class="kc-act-btn kc-work-btn" type="button" aria-label="切菜或冲刺">切 / 冲</button>
+            <button id="btn-kc-interact" class="kc-act-btn kc-grab-btn" type="button" aria-label="拿取或放下">拿 / 放</button>
+          </div>
         </div>
 
         <!-- Renju 3-Move Swap Bar -->
@@ -577,6 +626,8 @@
   <script src="/checkers-board.js"></script>
   <script src="/firewater-levels.js"></script>
   <script src="/firewater-game.js"></script>
+  <script src="/kitchen-core.js"></script>
+  <script src="/kitchen-game.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

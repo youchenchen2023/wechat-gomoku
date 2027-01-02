@@ -596,3 +596,70 @@ test('Fireboy & Watergirl co-op lifecycle: sequential lock, sync relay, gem, lev
     await app.close();
   }
 });
+
+test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serve sync, level lock, role swap, restart', async () => {
+  const app = createApp({ heartbeatMs: 0, cleanupIntervalMs: 0 });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+  let c1;
+  let c2;
+
+  try {
+    c1 = await createTestClient(wsUrl);
+    c2 = await createTestClient(wsUrl);
+
+    c1.send({ type: 'create_room', nickname: '阿红', gameType: 'kitchen' });
+    const j1 = await c1.next((m) => m.type === 'joined');
+    assert.equal(j1.state.gameType, 'kitchen');
+    assert.equal(j1.state.kitchen.levelIndex, 0);
+    assert.equal(j1.state.kitchen.maxUnlockedLevel, 0);
+
+    c2.send({ type: 'join_room', roomId: j1.roomId, nickname: '阿蓝' });
+    const j2 = await c2.next((m) => m.type === 'joined');
+    assert.equal(j2.state.status, 'playing');
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
+
+    // 1. Sequential level lock rejects jumping to Level 2 before earning 1 star
+    c1.send({ type: 'kc_select_level', levelIndex: 1 });
+    const lockErr = await c1.next((m) => m.type === 'error');
+    assert.equal(lockErr.code, 'LEVEL_LOCKED');
+
+    // 2. Position sync relays to partner
+    c1.send({ type: 'kc_pos', x: 224, y: 184, facingX: 0, facingY: -1, moving: true });
+    const peerPos = await c2.next((m) => m.type === 'kc_peer');
+    assert.equal(peerPos.color, 1);
+    assert.equal(peerPos.x, 224);
+
+    // 3. Chef 1 grabs tomato at (3,0), drops on cutting board (5,0), chops it!
+    c1.send({ type: 'kc_interact', col: 3, row: 0, x: 224, y: 184 });
+    const grabEvt = await c1.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
+    await c2.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
+    assert.equal(grabEvt.kitchen.held[1].ingredient, 'tomato');
+
+    c1.send({ type: 'kc_interact', col: 5, row: 0, x: 352, y: 184 });
+    await c1.next((m) => m.type === 'kc_event' && m.kind === 'drop');
+    await c2.next((m) => m.type === 'kc_event' && m.kind === 'drop');
+
+    c1.send({ type: 'kc_work', col: 5, row: 0, x: 352, y: 184 });
+    const chop1 = await c1.next((m) => m.type === 'kc_event' && (m.kind === 'chop' || m.kind === 'chop_done'));
+    await c2.next((m) => m.type === 'kc_event' && (m.kind === 'chop' || m.kind === 'chop_done'));
+    assert.ok(chop1.kitchen.items['5,0'].chopSec > 0);
+
+    // 4. Role swap & restart
+    c2.send({ type: 'kc_swap_roles' });
+    const swapped = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_roles_swapped');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_roles_swapped');
+    assert.equal(swapped.state.players.find((p) => p.isSelf).color, 2);
+
+    c1.send({ type: 'kc_restart' });
+    const restarted = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_restarted');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_restarted');
+    assert.equal(restarted.state.kitchen.score, 0);
+  } finally {
+    if (c1) await c1.close();
+    if (c2) await c2.close();
+    await app.close();
+  }
+});

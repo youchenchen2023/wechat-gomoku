@@ -1,0 +1,1003 @@
+'use strict';
+
+(function attachKitchenCore(global) {
+  const WORLD_W = 960;
+  const WORLD_H = 600;
+  const HUD_TOP_H = 88; // Top hanging order ticket rail inside 960x600 canvas
+  const GRID_COLS = 15;
+  const GRID_ROWS = 8;
+  const TILE = 64; // 15*64 = 960, 8*64 = 512, 88 + 512 = 600 exact!
+
+  // Timing constants (seconds)
+  const CHOP_TIME = 1.15;
+  const WASH_TIME = 1.05;
+  const POT_COOK_TIME = 5.2;
+  const PAN_COOK_TIME = 4.5;
+  const BURN_WARN_TIME = 9.5; // gentle grace period before burning
+  const BURN_FAIL_TIME = 13.5;
+  const PLATE_RETURN_TIME = 3.8;
+  const ORDER_LIFETIME = 52; // generous couple-friendly patience per ticket
+  const MAX_ACTIVE_ORDERS = 4;
+
+  // Ingredients metadata
+  const INGREDIENTS = {
+    tomato:  { name: '番茄', choppable: true,  potCookable: true,  panCookable: false, rawPlatable: false, choppedPlatable: true },
+    lettuce: { name: '生菜', choppable: true,  potCookable: false, panCookable: false, rawPlatable: false, choppedPlatable: true },
+    onion:   { name: '洋葱', choppable: true,  potCookable: true,  panCookable: false, rawPlatable: false, choppedPlatable: false },
+    meat:    { name: '鲜肉', choppable: true,  potCookable: false, panCookable: true,  rawPlatable: false, choppedPlatable: false },
+    bun:     { name: '汉堡胚', choppable: false, potCookable: false, panCookable: false, rawPlatable: true,  choppedPlatable: true },
+    shrimp:  { name: '鲜虾', choppable: true,  potCookable: true,  panCookable: true,  rawPlatable: false, choppedPlatable: false },
+  };
+
+  // Canonical dish recipes (matched by sorted item keys on a plate)
+  const RECIPES = {
+    garden_salad: {
+      id: 'garden_salad',
+      name: '鲜蔬沙拉',
+      points: 32,
+      needs: ['chopped:lettuce', 'chopped:tomato'],
+      icons: ['tomato', 'lettuce'],
+      cookMethod: 'chop',
+    },
+    tomato_salad: {
+      id: 'tomato_salad',
+      name: '双倍番茄沙拉',
+      points: 28,
+      needs: ['chopped:tomato', 'chopped:tomato'],
+      icons: ['tomato', 'tomato'],
+      cookMethod: 'chop',
+    },
+    tomato_soup: {
+      id: 'tomato_soup',
+      name: '番茄浓汤',
+      points: 42,
+      needs: ['soup:tomato_tomato'],
+      icons: ['tomato', 'tomato'],
+      cookMethod: 'pot',
+    },
+    onion_soup: {
+      id: 'onion_soup',
+      name: '法式洋葱汤',
+      points: 42,
+      needs: ['soup:onion_onion'],
+      icons: ['onion', 'onion'],
+      cookMethod: 'pot',
+    },
+    duo_soup: {
+      id: 'duo_soup',
+      name: '双鲜暖锅',
+      points: 48,
+      needs: ['soup:onion_tomato'],
+      icons: ['tomato', 'onion'],
+      cookMethod: 'pot',
+    },
+    classic_burger: {
+      id: 'classic_burger',
+      name: '招牌汉堡',
+      points: 48,
+      needs: ['cooked:meat', 'raw:bun'],
+      icons: ['bun', 'meat'],
+      cookMethod: 'pan',
+    },
+    fresh_burger: {
+      id: 'fresh_burger',
+      name: '鲜蔬汉堡',
+      points: 58,
+      needs: ['chopped:lettuce', 'cooked:meat', 'raw:bun'],
+      icons: ['bun', 'meat', 'lettuce'],
+      cookMethod: 'pan',
+    },
+    deluxe_burger: {
+      id: 'deluxe_burger',
+      name: '至尊双料堡',
+      points: 68,
+      needs: ['chopped:lettuce', 'chopped:tomato', 'cooked:meat', 'raw:bun'],
+      icons: ['bun', 'meat', 'tomato', 'lettuce'],
+      cookMethod: 'pan',
+    },
+    shrimp_soup: {
+      id: 'shrimp_soup',
+      name: '鲜虾番茄锅',
+      points: 58,
+      needs: ['soup:shrimp_tomato'],
+      icons: ['shrimp', 'tomato'],
+      cookMethod: 'pot',
+    },
+    seared_shrimp: {
+      id: 'seared_shrimp',
+      name: '香煎鲜虾蔬',
+      points: 56,
+      needs: ['chopped:lettuce', 'cooked:shrimp'],
+      icons: ['shrimp', 'lettuce'],
+      cookMethod: 'pan',
+    },
+  };
+
+  function soupKeyFromIngredients(list) {
+    return `soup:${list.slice().sort().join('_')}`;
+  }
+
+  function matchRecipe(plateContents) {
+    if (!Array.isArray(plateContents) || plateContents.length === 0) return null;
+    const sorted = plateContents.slice().sort().join('|');
+    for (const recipe of Object.values(RECIPES)) {
+      if (recipe.needs.slice().sort().join('|') === sorted) {
+        return recipe;
+      }
+    }
+    return null;
+  }
+
+  function canCombineIntoPlate(plateContents, itemKey, allowedRecipeIds) {
+    if (!Array.isArray(plateContents)) return false;
+    if (plateContents.length >= 4) return false;
+    const next = [...plateContents, itemKey].sort();
+    // Allow if `next` is a valid subset of at least one recipe active in this level
+    for (const rid of allowedRecipeIds) {
+      const rec = RECIPES[rid];
+      if (!rec) continue;
+      if (isMultisetSubset(next, rec.needs)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isMultisetSubset(sub, sup) {
+    const counts = {};
+    for (const x of sup) counts[x] = (counts[x] || 0) + 1;
+    for (const x of sub) {
+      if (!counts[x]) return false;
+      counts[x] -= 1;
+    }
+    return true;
+  }
+
+  // Tile Legend for ASCII kitchen layouts (15 cols x 8 rows):
+  // '.' = walkable floor
+  // '#' = plain wooden counter (can place/pass any item)
+  // 'C' = cutting board
+  // 'P' = stove with copper soup pot (capacity 2 chopped items)
+  // 'F' = stove with cast-iron frying pan (capacity 1 chopped meat/shrimp)
+  // 'S' = serving pass (出餐口)
+  // 'R' = plate return rack (回盘架, starts with clean plates)
+  // 'W' = wash sink (洗碗池, for dirty plates in Level 4)
+  // 'X' = trash bin (垃圾桶)
+  // 'T' = tomato crate
+  // 'L' = lettuce crate
+  // 'O' = onion crate
+  // 'M' = meat crate
+  // 'B' = bun crate
+  // 'H' = shrimp crate
+  // '1' = Chef 1 spawn (floor)
+  // '2' = Chef 2 spawn (floor)
+  const LEVELS = [
+    {
+      id: 1,
+      name: '阳光沙拉吧',
+      subtitle: '切番茄配生菜，装盘送上出餐口，轻松热身冲三星！',
+      durationSec: 150,
+      starTargets: [60, 120, 180],
+      recipes: ['garden_salad', 'tomato_salad'],
+      dirtyPlates: false,
+      orderIntervalSec: 14,
+      initialPlates: 3,
+      layout: [
+        '###T#C###C#L###',
+        '#.............#',
+        '#..1.......2..S',
+        '#.....###.....S',
+        '#.....###.....#',
+        '#.............R',
+        '#.............#',
+        '###X#######R###',
+      ],
+    },
+    {
+      id: 2,
+      name: '暖心浓汤屋',
+      subtitle: '切好番茄和洋葱下铜锅熬煮，留意火候别煮糊啦！',
+      durationSec: 155,
+      starTargets: [75, 145, 220],
+      recipes: ['tomato_soup', 'onion_soup', 'duo_soup'],
+      dirtyPlates: false,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '###P###P#######',
+        '#.............#',
+        'T..1.......2..S',
+        '#....#####....S',
+        'O.............#',
+        '#.............R',
+        '#.............#',
+        '###X#C###C#R###',
+      ],
+    },
+    {
+      id: 3,
+      name: '默契传菜岛',
+      subtitle: '经典左右分边！红帽切菜递中台，蓝帽煎肉装汉堡出餐！',
+      durationSec: 165,
+      starTargets: [90, 165, 245],
+      recipes: ['classic_burger', 'fresh_burger', 'deluxe_burger'],
+      dirtyPlates: false,
+      orderIntervalSec: 16,
+      initialPlates: 3,
+      layout: [
+        '###M#C###F###F#',
+        'T......#......B',
+        '#..1...#...2..S',
+        'L......#......S',
+        '#......#......#',
+        'C......#......R',
+        '#......#......#',
+        '###X#######R#X#',
+      ],
+    },
+    {
+      id: 4,
+      name: '星级海鲜坊',
+      subtitle: '煮锅、煎锅、洗碗池全开！联手挑战满汉三星主厨！',
+      durationSec: 180,
+      starTargets: [105, 190, 280],
+      recipes: ['shrimp_soup', 'seared_shrimp', 'tomato_soup', 'garden_salad'],
+      dirtyPlates: true,
+      orderIntervalSec: 15,
+      initialPlates: 3,
+      layout: [
+        '###P#P###F#F###',
+        'T.............H',
+        '#..1.......2..S',
+        'L....#####....S',
+        '#.............#',
+        '#.............R',
+        '#.............W',
+        '###X#C###C#W###',
+      ],
+    },
+  ];
+
+  const TILE_META = {
+    '.': { type: 'floor', solid: false },
+    '1': { type: 'floor', solid: false },
+    '2': { type: 'floor', solid: false },
+    '#': { type: 'counter', solid: true },
+    'C': { type: 'cutting', solid: true },
+    'P': { type: 'pot', solid: true },
+    'F': { type: 'pan', solid: true },
+    'S': { type: 'serve', solid: true },
+    'R': { type: 'plate_rack', solid: true },
+    'W': { type: 'sink', solid: true },
+    'X': { type: 'trash', solid: true },
+    'T': { type: 'crate', solid: true, ingredient: 'tomato' },
+    'L': { type: 'crate', solid: true, ingredient: 'lettuce' },
+    'O': { type: 'crate', solid: true, ingredient: 'onion' },
+    'M': { type: 'crate', solid: true, ingredient: 'meat' },
+    'B': { type: 'crate', solid: true, ingredient: 'bun' },
+    'H': { type: 'crate', solid: true, ingredient: 'shrimp' },
+  };
+
+  function clampLevelIndex(raw) {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0) return 0;
+    return Math.min(LEVELS.length - 1, n);
+  }
+
+  function computeMaxUnlockedLevel(completedLevels = []) {
+    const cleared = new Set(completedLevels);
+    let unlocked = 0;
+    while (unlocked < LEVELS.length - 1 && cleared.has(unlocked)) {
+      unlocked += 1;
+    }
+    return unlocked;
+  }
+
+  function computeStars(score, levelIndex) {
+    const lvl = LEVELS[clampLevelIndex(levelIndex)];
+    const [s1, s2, s3] = lvl.starTargets;
+    if (score >= s3) return 3;
+    if (score >= s2) return 2;
+    if (score >= s1) return 1;
+    return 0;
+  }
+
+  function tileKey(col, row) {
+    return `${col},${row}`;
+  }
+
+  function parseLevelGrid(levelIndex) {
+    const lvl = LEVELS[clampLevelIndex(levelIndex)];
+    const grid = [];
+    let spawn1 = { col: 3, row: 2 };
+    let spawn2 = { col: 11, row: 2 };
+    const plateRacks = [];
+
+    for (let r = 0; r < GRID_ROWS; r++) {
+      const line = lvl.layout[r] || '';
+      const rowArr = [];
+      for (let c = 0; c < GRID_COLS; c++) {
+        const ch = line[c] || '#';
+        if (ch === '1') spawn1 = { col: c, row: r };
+        if (ch === '2') spawn2 = { col: c, row: r };
+        const meta = TILE_META[ch] || TILE_META['#'];
+        const cell = { col: c, row: r, char: ch, ...meta };
+        rowArr.push(cell);
+        if (cell.type === 'plate_rack') {
+          plateRacks.push({ col: c, row: r });
+        }
+      }
+      grid.push(rowArr);
+    }
+
+    return {
+      level: lvl,
+      grid,
+      plateRacks,
+      spawn1: {
+        x: spawn1.col * TILE + TILE / 2,
+        y: HUD_TOP_H + spawn1.row * TILE + TILE / 2,
+      },
+      spawn2: {
+        x: spawn2.col * TILE + TILE / 2,
+        y: HUD_TOP_H + spawn2.row * TILE + TILE / 2,
+      },
+    };
+  }
+
+  function createOrder(lvl, nextId, seedIdx = 0) {
+    const rid = lvl.recipes[seedIdx % lvl.recipes.length];
+    return {
+      id: nextId,
+      recipeId: rid,
+      remaining: ORDER_LIFETIME,
+      maxTime: ORDER_LIFETIME,
+    };
+  }
+
+  function createInitialKitchenState(levelIndex = 0, completedLevels = [], bestStars = {}) {
+    const completed = Array.from(new Set(completedLevels)).sort((a, b) => a - b);
+    const maxUnlockedLevel = computeMaxUnlockedLevel(completed);
+    const idx = Math.min(clampLevelIndex(levelIndex), maxUnlockedLevel);
+    const parsed = parseLevelGrid(idx);
+    const lvl = parsed.level;
+
+    // Station items map keyed by "col,row"
+    const items = {};
+    // Pre-populate pots, pans, and starting clean plates on plate racks
+    let platesPlaced = 0;
+    for (let r = 0; r < GRID_ROWS; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const cell = parsed.grid[r][c];
+        const key = tileKey(c, r);
+        if (cell.type === 'pot') {
+          items[key] = { kind: 'pot', ingredients: [], cookSec: 0, state: 'empty' };
+        } else if (cell.type === 'pan') {
+          items[key] = { kind: 'pan', ingredient: null, cookSec: 0, state: 'empty' };
+        } else if (cell.type === 'plate_rack' && platesPlaced < (lvl.initialPlates || 3)) {
+          items[key] = { kind: 'plate', contents: [], dirty: false };
+          platesPlaced += 1;
+        }
+      }
+    }
+    // If more initial plates than rack tiles, place remaining on nearby plain counter or stack count
+    let plateStack = Math.max(0, (lvl.initialPlates || 3) - platesPlaced);
+
+    // Start with 2 appetizing orders right away
+    const orders = [
+      createOrder(lvl, 1, 0),
+      createOrder(lvl, 2, lvl.recipes.length > 1 ? 1 : 0),
+    ];
+
+    return {
+      levelIndex: idx,
+      totalLevels: LEVELS.length,
+      maxUnlockedLevel,
+      completedLevels: completed,
+      bestStars: { ...bestStars },
+      roundStatus: 'playing', // 'playing' | 'finished'
+      timeLeft: lvl.durationSec,
+      durationSec: lvl.durationSec,
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      servedCount: 0,
+      failedOrders: 0,
+      nextOrderId: 3,
+      orderSeed: 2,
+      orderSpawnTimer: lvl.orderIntervalSec * 0.65,
+      orders,
+      items,
+      plateReturnQueue: [], // [{ remaining }]
+      plateStack,
+      dirtyPlateStack: 0,
+      held: { 1: null, 2: null },
+      chefs: {
+        1: { x: parsed.spawn1.x, y: parsed.spawn1.y, facingX: 0, facingY: 1, moving: false },
+        2: { x: parsed.spawn2.x, y: parsed.spawn2.y, facingX: 0, facingY: 1, moving: false },
+      },
+      sinkWash: {}, // key -> progressSec
+      roundStats: null,
+    };
+  }
+
+  function cloneItem(it) {
+    if (!it) return null;
+    if (it.kind === 'plate') {
+      return { kind: 'plate', contents: it.contents.slice(), dirty: Boolean(it.dirty) };
+    }
+    if (it.kind === 'pot') {
+      return { kind: 'pot', ingredients: it.ingredients.slice(), cookSec: it.cookSec, state: it.state };
+    }
+    if (it.kind === 'pan') {
+      return { kind: 'pan', ingredient: it.ingredient, cookSec: it.cookSec, state: it.state };
+    }
+    return { ...it };
+  }
+
+  function serializeKitchenState(kc) {
+    const lvl = LEVELS[clampLevelIndex(kc.levelIndex)];
+    const itemsCopy = {};
+    for (const [k, v] of Object.entries(kc.items)) {
+      if (v) itemsCopy[k] = cloneItem(v);
+    }
+    return {
+      levelIndex: kc.levelIndex,
+      totalLevels: LEVELS.length,
+      maxUnlockedLevel: computeMaxUnlockedLevel(kc.completedLevels),
+      levelName: lvl.name,
+      levelSubtitle: lvl.subtitle,
+      starTargets: lvl.starTargets.slice(),
+      completedLevels: kc.completedLevels.slice(),
+      bestStars: { ...kc.bestStars },
+      roundStatus: kc.roundStatus,
+      timeLeft: Math.max(0, Number(kc.timeLeft.toFixed(1))),
+      durationSec: kc.durationSec,
+      score: kc.score,
+      combo: kc.combo,
+      maxCombo: kc.maxCombo,
+      servedCount: kc.servedCount,
+      failedOrders: kc.failedOrders,
+      orders: kc.orders.map((o) => ({
+        id: o.id,
+        recipeId: o.recipeId,
+        remaining: Math.max(0, Number(o.remaining.toFixed(1))),
+        maxTime: o.maxTime,
+      })),
+      items: itemsCopy,
+      plateStack: kc.plateStack,
+      dirtyPlateStack: kc.dirtyPlateStack || 0,
+      held: {
+        1: cloneItem(kc.held[1]),
+        2: cloneItem(kc.held[2]),
+      },
+      sinkWash: { ...kc.sinkWash },
+      roundStats: kc.roundStats ? { ...kc.roundStats } : null,
+    };
+  }
+
+  // Convert food item to canonical recipe key if platable
+  function toPlateItemKey(item) {
+    if (!item) return null;
+    if (item.kind === 'food') {
+      const meta = INGREDIENTS[item.ingredient];
+      if (!meta) return null;
+      if (item.state === 'raw' && meta.rawPlatable) return `raw:${item.ingredient}`;
+      if (item.state === 'chopped' && meta.choppedPlatable) return `chopped:${item.ingredient}`;
+      if (item.state === 'cooked') return `cooked:${item.ingredient}`;
+    }
+    return null;
+  }
+
+  // Find target tile right in front of chef
+  function getFacingTile(x, y, facingX, facingY) {
+    const fx = facingX || 0;
+    const fy = facingY || 0;
+    const len = Math.hypot(fx, fy) || 1;
+    const nx = fx / len;
+    const ny = fy / len;
+    const probeX = x + nx * 42;
+    const probeY = y + ny * 42;
+    const col = Math.floor(probeX / TILE);
+    const row = Math.floor((probeY - HUD_TOP_H) / TILE);
+    if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return null;
+    return { col, row };
+  }
+
+  function isChefNearTile(chef, col, row) {
+    if (!chef) return true;
+    const cx = col * TILE + TILE / 2;
+    const cy = HUD_TOP_H + row * TILE + TILE / 2;
+    return Math.hypot(chef.x - cx, chef.y - cy) <= TILE * 1.65;
+  }
+
+  // Smart Contextual Interact (Pick Up / Drop / Combine / Scoop / Serve / Trash)
+  function performInteract(kc, chefColor, col, row) {
+    if (!kc || kc.roundStatus !== 'playing') return { changed: false };
+    if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return { changed: false };
+
+    const parsed = parseLevelGrid(kc.levelIndex);
+    const lvl = parsed.level;
+    const cell = parsed.grid[row][col];
+    if (!cell || !cell.solid) return { changed: false };
+
+    const key = tileKey(col, row);
+    const held = kc.held[chefColor];
+    const stationItem = kc.items[key] || null;
+
+    // 1. TRASH BIN
+    if (cell.type === 'trash') {
+      if (!held) return { changed: false };
+      if (held.kind === 'plate') {
+        if (held.contents.length > 0 && !held.dirty) {
+          held.contents = [];
+          return { changed: true, effect: 'trash', col, row };
+        }
+        return { changed: false };
+      }
+      if (held.kind === 'pot') {
+        held.ingredients = [];
+        held.cookSec = 0;
+        held.state = 'empty';
+        return { changed: true, effect: 'trash', col, row };
+      }
+      if (held.kind === 'pan') {
+        held.ingredient = null;
+        held.cookSec = 0;
+        held.state = 'empty';
+        return { changed: true, effect: 'trash', col, row };
+      }
+      kc.held[chefColor] = null;
+      return { changed: true, effect: 'trash', col, row };
+    }
+
+    // 2. SERVING PASS (出餐口)
+    if (cell.type === 'serve') {
+      if (!held || held.kind !== 'plate' || held.dirty || held.contents.length === 0) {
+        return { changed: false, notice: '请把做好的菜装进干净餐盘再出餐哦！' };
+      }
+      const recipe = matchRecipe(held.contents);
+      if (!recipe) {
+        return { changed: false, effect: 'wrong', notice: '这道菜还没配齐，看看顶部菜单吧！', col, row };
+      }
+      // Find earliest matching ticket (highest urgency!)
+      let matchIdx = -1;
+      for (let i = 0; i < kc.orders.length; i++) {
+        if (kc.orders[i].recipeId === recipe.id) {
+          matchIdx = i;
+          break;
+        }
+      }
+      if (matchIdx === -1) {
+        return { changed: false, effect: 'wrong', notice: `当前订单里没有「${recipe.name}」哦~`, col, row };
+      }
+
+      const ticket = kc.orders[matchIdx];
+      kc.orders.splice(matchIdx, 1);
+      kc.combo += 1;
+      kc.maxCombo = Math.max(kc.maxCombo, kc.combo);
+      kc.servedCount += 1;
+
+      const tip = Math.min(20, (kc.combo - 1) * 6);
+      const speedBonus = ticket.remaining > ticket.maxTime * 0.55 ? 6 : 0;
+      const earned = recipe.points + tip + speedBonus;
+      kc.score += earned;
+
+      // Consume plate & schedule plate return
+      kc.held[chefColor] = null;
+      kc.plateReturnQueue.push({ remaining: PLATE_RETURN_TIME });
+
+      // Ensure at least 1 order stays on the rail immediately
+      if (kc.orders.length === 0) {
+        kc.orders.push(createOrder(lvl, kc.nextOrderId++, kc.orderSeed++));
+      }
+
+      return {
+        changed: true,
+        effect: 'serve_ok',
+        recipeName: recipe.name,
+        earned,
+        combo: kc.combo,
+        col,
+        row,
+      };
+    }
+
+    // 3. WASH SINK (洗碗池)
+    if (cell.type === 'sink') {
+      if (held && held.kind === 'plate' && held.dirty && !stationItem) {
+        kc.items[key] = held;
+        kc.held[chefColor] = null;
+        kc.sinkWash[key] = 0;
+        return { changed: true, effect: 'drop', col, row };
+      }
+      if (!held && stationItem && stationItem.kind === 'plate' && !stationItem.dirty) {
+        kc.held[chefColor] = stationItem;
+        delete kc.items[key];
+        delete kc.sinkWash[key];
+        return { changed: true, effect: 'pickup', col, row };
+      }
+      return { changed: false };
+    }
+
+    // 4. INGREDIENT CRATE
+    if (cell.type === 'crate') {
+      // If counter top of crate currently holds a dropped item, let empty hands pick it up first
+      if (!held && stationItem) {
+        kc.held[chefColor] = stationItem;
+        delete kc.items[key];
+        return { changed: true, effect: 'pickup', col, row };
+      }
+      if (!held) {
+        kc.held[chefColor] = {
+          kind: 'food',
+          ingredient: cell.ingredient,
+          state: 'raw',
+          chopSec: 0,
+        };
+        return { changed: true, effect: 'pickup', col, row };
+      }
+      // Allow placing a plate/item on empty crate top if desired? Better: avoid cluttering crates unless combining!
+      return { changed: false };
+    }
+
+    // 5. SOUP POT STATION (铜锅)
+    if (cell.type === 'pot' && stationItem && stationItem.kind === 'pot') {
+      // Drop chopped pot-cookable food into pot (capacity 2)
+      if (held && held.kind === 'food' && held.state === 'chopped') {
+        const meta = INGREDIENTS[held.ingredient];
+        if (meta && meta.potCookable && stationItem.state !== 'burnt' && stationItem.ingredients.length < 2) {
+          stationItem.ingredients.push(held.ingredient);
+          if (stationItem.ingredients.length === 2) {
+            stationItem.state = 'cooking';
+            stationItem.cookSec = Math.min(stationItem.cookSec, POT_COOK_TIME * 0.25);
+          } else {
+            stationItem.state = 'filling';
+          }
+          kc.held[chefColor] = null;
+          return { changed: true, effect: 'sizzle', col, row };
+        }
+      }
+      // Scoop finished soup straight onto held clean empty plate!
+      if (
+        held &&
+        held.kind === 'plate' &&
+        !held.dirty &&
+        held.contents.length === 0 &&
+        stationItem.state === 'cooked' &&
+        stationItem.ingredients.length === 2
+      ) {
+        const sk = soupKeyFromIngredients(stationItem.ingredients);
+        if (canCombineIntoPlate(held.contents, sk, lvl.recipes)) {
+          held.contents.push(sk);
+          stationItem.ingredients = [];
+          stationItem.cookSec = 0;
+          stationItem.state = 'empty';
+          return { changed: true, effect: 'pickup', col, row };
+        }
+      }
+      // Dump burnt soup directly by interacting with empty hands (couple-friendly quick clear!)
+      if (!held && stationItem.state === 'burnt') {
+        stationItem.ingredients = [];
+        stationItem.cookSec = 0;
+        stationItem.state = 'empty';
+        return { changed: true, effect: 'trash', col, row };
+      }
+      return { changed: false };
+    }
+
+    // 6. FRYING PAN STATION (煎锅)
+    if (cell.type === 'pan' && stationItem && stationItem.kind === 'pan') {
+      // Put chopped pan-cookable ingredient (meat / shrimp) into empty pan
+      if (held && held.kind === 'food' && held.state === 'chopped') {
+        const meta = INGREDIENTS[held.ingredient];
+        if (meta && meta.panCookable && stationItem.state === 'empty') {
+          stationItem.ingredient = held.ingredient;
+          stationItem.cookSec = 0;
+          stationItem.state = 'cooking';
+          kc.held[chefColor] = null;
+          return { changed: true, effect: 'sizzle', col, row };
+        }
+      }
+      // Scoop cooked patty/shrimp directly onto held clean plate!
+      if (held && held.kind === 'plate' && !held.dirty && stationItem.state === 'cooked' && stationItem.ingredient) {
+        const foodKey = `cooked:${stationItem.ingredient}`;
+        if (canCombineIntoPlate(held.contents, foodKey, lvl.recipes)) {
+          held.contents.push(foodKey);
+          stationItem.ingredient = null;
+          stationItem.cookSec = 0;
+          stationItem.state = 'empty';
+          return { changed: true, effect: 'pickup', col, row };
+        }
+      }
+      // Pick up cooked patty/shrimp with empty hands (so you can carry it to a plate!)
+      if (!held && stationItem.state === 'cooked' && stationItem.ingredient) {
+        kc.held[chefColor] = {
+          kind: 'food',
+          ingredient: stationItem.ingredient,
+          state: 'cooked',
+          chopSec: CHOP_TIME,
+        };
+        stationItem.ingredient = null;
+        stationItem.cookSec = 0;
+        stationItem.state = 'empty';
+        return { changed: true, effect: 'pickup', col, row };
+      }
+      // Quick-clear burnt pan with empty hands
+      if (!held && stationItem.state === 'burnt') {
+        stationItem.ingredient = null;
+        stationItem.cookSec = 0;
+        stationItem.state = 'empty';
+        return { changed: true, effect: 'trash', col, row };
+      }
+      return { changed: false };
+    }
+
+    // 7. CUTTING BOARD, COUNTER, OR PLATE RACK
+    // Case A: Combining held food onto a plate sitting on the counter/cutting board
+    if (held && held.kind === 'food' && stationItem && stationItem.kind === 'plate' && !stationItem.dirty) {
+      const fKey = toPlateItemKey(held);
+      if (fKey && canCombineIntoPlate(stationItem.contents, fKey, lvl.recipes)) {
+        stationItem.contents.push(fKey);
+        kc.held[chefColor] = null;
+        return { changed: true, effect: 'drop', col, row };
+      }
+    }
+
+    // Case B: Combining food sitting on counter/cutting board onto a held clean plate!
+    if (held && held.kind === 'plate' && !held.dirty && stationItem && stationItem.kind === 'food') {
+      const fKey = toPlateItemKey(stationItem);
+      if (fKey && canCombineIntoPlate(held.contents, fKey, lvl.recipes)) {
+        held.contents.push(fKey);
+        delete kc.items[key];
+        return { changed: true, effect: 'pickup', col, row };
+      }
+    }
+
+    // Case C: Combining two clean plates (transfer contents from one to another)
+    if (
+      held && held.kind === 'plate' && !held.dirty &&
+      stationItem && stationItem.kind === 'plate' && !stationItem.dirty &&
+      held.contents.length > 0 && stationItem.contents.length > 0
+    ) {
+      let ok = true;
+      const merged = stationItem.contents.slice();
+      for (const itemKey of held.contents) {
+        if (canCombineIntoPlate(merged, itemKey, lvl.recipes)) {
+          merged.push(itemKey);
+        } else {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) {
+        stationItem.contents = merged;
+        held.contents = [];
+        return { changed: true, effect: 'drop', col, row };
+      }
+    }
+
+    // Case D: Pick up from counter / cutting board / plate rack
+    if (!held && stationItem) {
+      kc.held[chefColor] = stationItem;
+      delete kc.items[key];
+      // If picking up from plate rack and there are queued stacked plates, surface next one
+      if (cell.type === 'plate_rack') {
+        if (kc.plateStack > 0) {
+          kc.plateStack -= 1;
+          kc.items[key] = { kind: 'plate', contents: [], dirty: false };
+        } else if (kc.dirtyPlateStack > 0) {
+          kc.dirtyPlateStack -= 1;
+          kc.items[key] = { kind: 'plate', contents: [], dirty: true };
+        }
+      }
+      return { changed: true, effect: 'pickup', col, row };
+    }
+
+    // Case E: Drop held item onto empty counter / cutting board / plate rack
+    if (held && !stationItem) {
+      kc.items[key] = held;
+      kc.held[chefColor] = null;
+      return { changed: true, effect: 'drop', col, row };
+    }
+
+    return { changed: false };
+  }
+
+  // Chop food on cutting board OR scrub dirty plate in sink!
+  // Each action adds a snappy step (~0.42s of progress, 3 taps or short hold finishes cleanly!)
+  function performWork(kc, chefColor, col, row, workDeltaSec = 0.42) {
+    if (!kc || kc.roundStatus !== 'playing') return { changed: false };
+    if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return { changed: false };
+
+    const parsed = parseLevelGrid(kc.levelIndex);
+    const cell = parsed.grid[row][col];
+    if (!cell) return { changed: false };
+    const key = tileKey(col, row);
+    const stationItem = kc.items[key];
+    if (!stationItem) return { changed: false };
+
+    // 1. Chopping on Cutting Board
+    if (cell.type === 'cutting' && stationItem.kind === 'food' && stationItem.state === 'raw') {
+      const meta = INGREDIENTS[stationItem.ingredient];
+      if (!meta || !meta.choppable) return { changed: false };
+
+      stationItem.chopSec = Math.min(CHOP_TIME, (stationItem.chopSec || 0) + workDeltaSec);
+      const finished = stationItem.chopSec >= CHOP_TIME - 0.001;
+      if (finished) {
+        stationItem.state = 'chopped';
+        stationItem.chopSec = CHOP_TIME;
+      }
+      return {
+        changed: true,
+        effect: finished ? 'chop_done' : 'chop',
+        ingredient: stationItem.ingredient,
+        col,
+        row,
+      };
+    }
+
+    // 2. Washing dirty plate in Wash Sink
+    if (cell.type === 'sink' && stationItem.kind === 'plate' && stationItem.dirty) {
+      const prev = kc.sinkWash[key] || 0;
+      const next = Math.min(WASH_TIME, prev + workDeltaSec);
+      kc.sinkWash[key] = next;
+      const finished = next >= WASH_TIME - 0.001;
+      if (finished) {
+        stationItem.dirty = false;
+        delete kc.sinkWash[key];
+      }
+      return {
+        changed: true,
+        effect: finished ? 'wash_done' : 'wash',
+        col,
+        row,
+      };
+    }
+
+    return { changed: false };
+  }
+
+  // Advance kitchen simulation by dt seconds (called by server tick in 2P or client loop in solo)
+  function stepKitchenSimulation(kc, dt) {
+    if (!kc || kc.roundStatus !== 'playing') return { events: [] };
+    const parsed = parseLevelGrid(kc.levelIndex);
+    const lvl = parsed.level;
+    const events = [];
+
+    // 1. Countdown clock
+    kc.timeLeft = Math.max(0, kc.timeLeft - dt);
+
+    // 2. Advance pots & pans cooking
+    for (const [key, item] of Object.entries(kc.items)) {
+      if (!item) continue;
+      if (item.kind === 'pot' && (item.state === 'cooking' || item.state === 'cooked')) {
+        const prevState = item.state;
+        const prevWarn = item.cookSec >= BURN_WARN_TIME;
+        item.cookSec += dt;
+        if (item.cookSec >= BURN_FAIL_TIME) {
+          item.state = 'burnt';
+          events.push({ kind: 'burnt', key });
+        } else if (item.cookSec >= POT_COOK_TIME) {
+          item.state = 'cooked';
+          if (prevState === 'cooking') events.push({ kind: 'cook_done', key });
+          if (!prevWarn && item.cookSec >= BURN_WARN_TIME) events.push({ kind: 'burn_warn', key });
+        }
+      } else if (item.kind === 'pan' && (item.state === 'cooking' || item.state === 'cooked')) {
+        const prevState = item.state;
+        const prevWarn = item.cookSec >= BURN_WARN_TIME;
+        item.cookSec += dt;
+        if (item.cookSec >= BURN_FAIL_TIME) {
+          item.state = 'burnt';
+          events.push({ kind: 'burnt', key });
+        } else if (item.cookSec >= PAN_COOK_TIME) {
+          item.state = 'cooked';
+          if (prevState === 'cooking') events.push({ kind: 'cook_done', key });
+          if (!prevWarn && item.cookSec >= BURN_WARN_TIME) events.push({ kind: 'burn_warn', key });
+        }
+      }
+    }
+
+    // 3. Advance plate return queue
+    for (let i = kc.plateReturnQueue.length - 1; i >= 0; i--) {
+      kc.plateReturnQueue[i].remaining -= dt;
+      if (kc.plateReturnQueue[i].remaining <= 0) {
+        kc.plateReturnQueue.splice(i, 1);
+        let placed = false;
+        for (const rack of parsed.plateRacks) {
+          const rKey = tileKey(rack.col, rack.row);
+          if (!kc.items[rKey]) {
+            kc.items[rKey] = { kind: 'plate', contents: [], dirty: Boolean(lvl.dirtyPlates) };
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          if (lvl.dirtyPlates) kc.dirtyPlateStack = (kc.dirtyPlateStack || 0) + 1;
+          else kc.plateStack += 1;
+        }
+      }
+    }
+
+    // 4. Advance order tickets & spawn new orders
+    for (let i = kc.orders.length - 1; i >= 0; i--) {
+      kc.orders[i].remaining -= dt;
+      if (kc.orders[i].remaining <= 0) {
+        kc.orders.splice(i, 1);
+        kc.combo = 0;
+        kc.failedOrders += 1;
+        kc.score = Math.max(0, kc.score - 10);
+        events.push({ kind: 'order_expired' });
+      }
+    }
+
+    kc.orderSpawnTimer -= dt;
+    if (kc.orders.length === 0 || (kc.orderSpawnTimer <= 0 && kc.orders.length < MAX_ACTIVE_ORDERS)) {
+      kc.orders.push(createOrder(lvl, kc.nextOrderId++, kc.orderSeed++));
+      kc.orderSpawnTimer = lvl.orderIntervalSec;
+    }
+
+    // 5. Check round end
+    if (kc.timeLeft <= 0) {
+      kc.roundStatus = 'finished';
+      const stars = computeStars(kc.score, kc.levelIndex);
+      if (stars >= 1) {
+        if (!kc.completedLevels.includes(kc.levelIndex)) {
+          kc.completedLevels.push(kc.levelIndex);
+          kc.completedLevels.sort((a, b) => a - b);
+        }
+        kc.bestStars[kc.levelIndex] = Math.max(kc.bestStars[kc.levelIndex] || 0, stars);
+      }
+      kc.maxUnlockedLevel = computeMaxUnlockedLevel(kc.completedLevels);
+      kc.roundStats = {
+        score: kc.score,
+        stars,
+        servedCount: kc.servedCount,
+        maxCombo: kc.maxCombo,
+        failedOrders: kc.failedOrders,
+        passed: stars >= 1,
+      };
+      events.push({ kind: 'round_finished', stats: kc.roundStats });
+    }
+
+    return { events };
+  }
+
+  const api = {
+    WORLD_W,
+    WORLD_H,
+    HUD_TOP_H,
+    GRID_COLS,
+    GRID_ROWS,
+    TILE,
+    CHOP_TIME,
+    WASH_TIME,
+    POT_COOK_TIME,
+    PAN_COOK_TIME,
+    BURN_WARN_TIME,
+    BURN_FAIL_TIME,
+    INGREDIENTS,
+    RECIPES,
+    LEVELS,
+    clampLevelIndex,
+    computeMaxUnlockedLevel,
+    computeStars,
+    tileKey,
+    parseLevelGrid,
+    matchRecipe,
+    canCombineIntoPlate,
+    getFacingTile,
+    isChefNearTile,
+    createInitialKitchenState,
+    serializeKitchenState,
+    performInteract,
+    performWork,
+    stepKitchenSimulation,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  } else {
+    global.KitchenCore = api;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
