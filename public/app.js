@@ -846,7 +846,7 @@
       case 'kc_roles_swapped':
         syncKitchenFromRoom(true);
         sound.playNotice();
-        showToast('双方已互换红帽主厨 / 高地小牛！');
+        showToast('双方已互换乖巧茄子 / 高地小牛！');
         break;
 
       case 'kc_round_finished':
@@ -1097,7 +1097,7 @@
       return;
     }
     const { self } = getPlayers();
-    const names = { 1: '红帽主厨', 2: '高地小牛' };
+    const names = { 1: '乖巧茄子', 2: '高地小牛' };
     for (const p of state.room.players) {
       names[p.color] = p.nickname;
     }
@@ -1303,7 +1303,7 @@
       badgeEl.textContent = color === 1 ? '🔥' : '💧';
     } else if (gameType === 'kitchen') {
       badgeEl.className = `stone-badge ${color === 1 ? 'kc-red' : 'kc-blue'}`;
-      badgeEl.textContent = color === 1 ? '🍳' : '🐮';
+      badgeEl.textContent = color === 1 ? '🍆' : '🐮';
     } else {
       badgeEl.className = `stone-badge ${color === 1 ? 'black' : 'white'}`;
       badgeEl.textContent = '';
@@ -1394,7 +1394,7 @@
       } else if (fwMode) {
         el.selfRole.textContent = `${self.color === 1 ? '火娃（踏熔岩 · 怕冰水）' : '冰娃（渡冰水 · 怕熔岩）'}`;
       } else if (kcMode) {
-        el.selfRole.textContent = `${self.color === 1 ? '红帽主厨 · 双人协作营业' : '苏格兰高地小牛 · 双人协作营业'}`;
+        el.selfRole.textContent = `${self.color === 1 ? '乖巧紫茄子 · 双人协作营业' : '苏格兰高地小牛 · 双人协作营业'}`;
       } else {
         const ruleShort = isRenju ? '赛事禁手' : '无禁手';
         el.selfRole.textContent = `${self.color === 1 ? '黑棋 · 先手' : '白棋 · 后手'} · 第 ${room.round} 局 · ${ruleShort}`;
@@ -1420,7 +1420,7 @@
       } else if (fwMode) {
         el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 火娃' : '搭档 · 冰娃';
       } else if (kcMode) {
-        el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 红帽主厨' : '搭档 · 高地小牛';
+        el.opponentRole.textContent = opponent.color === 1 ? '搭档 · 乖巧茄子' : '搭档 · 高地小牛';
       } else {
         el.opponentRole.textContent = opponent.color === 1 ? '黑棋 · 先手' : '白棋 · 后手';
       }
@@ -1454,7 +1454,7 @@
             : kcMode
               ? oppColor === 2
                 ? '搭档 · 高地小牛'
-                : '搭档 · 红帽主厨'
+                : '搭档 · 乖巧茄子'
               : oppColor === 2
                 ? '白棋 · 后手'
                 : '黑棋 · 先手';
@@ -1607,7 +1607,7 @@
       if (isSolo) {
         const cur = kitchenGame.getControlledColor();
         el.btnKcSoloSwitch.textContent =
-          cur === 1 ? '红帽 → 切小牛' : '小牛 → 切红帽';
+          cur === 1 ? '茄子 → 切小牛' : '小牛 → 切茄子';
       }
 
       el.confirmMoveBar.classList.add('hidden');
@@ -2794,7 +2794,7 @@
       state.kcSoloTry = true;
       syncKitchenFromRoom(true);
       renderRoom();
-      showToast('已进入双人萌厨单人试玩，可随时切换红帽/高地小牛；搭档点链接加入后自动开始双人营业！', 3200);
+      showToast('已进入双人萌厨单人试玩，可随时切换乖巧茄子/高地小牛；搭档点链接加入后自动开始双人营业！', 3200);
       return;
     }
     state.fwSoloTry = true;

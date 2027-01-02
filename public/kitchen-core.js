@@ -213,7 +213,7 @@
     {
       id: 3,
       name: '默契传菜岛',
-      subtitle: '紧凑左右分边！红帽切菜可放中台或直接抛菜，高地小牛煎肉出堡！',
+      subtitle: '紧凑左右分边！乖巧茄子切菜可放中台或直接抛菜，高地小牛煎肉出堡！',
       durationSec: 165,
       starTargets: [90, 165, 245],
       recipes: ['classic_burger', 'fresh_burger', 'deluxe_burger'],

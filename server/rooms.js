@@ -330,7 +330,7 @@ class RoomManager {
     }
     const defaultName =
       gameType === GAME_KITCHEN
-        ? '红帽主厨'
+        ? '乖巧茄子'
         : gameType === GAME_FIREWATER
           ? '火娃'
           : gameType === GAME_XIANGQI || gameType === GAME_CHECKERS
@@ -456,7 +456,7 @@ class RoomManager {
       room.gameType === GAME_KITCHEN
         ? newColor === 2
           ? '高地小牛'
-          : '红帽主厨'
+          : '乖巧茄子'
         : room.gameType === GAME_FIREWATER
           ? newColor === 2
             ? '冰娃'

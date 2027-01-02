@@ -94,7 +94,7 @@
       this.soloMode = false;
       this.soloControlColor = 1;
       this.selfColor = 1;
-      this.names = { 1: '红帽主厨', 2: '高地小牛' };
+      this.names = { 1: '乖巧茄子', 2: '高地小牛' };
 
       this.levelIndex = 0;
       this.parsed = KC.parseLevelGrid(0);
@@ -2544,11 +2544,13 @@
         this._drawHighlandCalfChef(ctx, chef, heldItem, isControlled, t);
         return;
       }
+      this._drawEggplantChef(ctx, chef, heldItem, isControlled, t);
+    }
 
-      const isRed = chef.color === 1;
-      const accent = isRed ? '#e8523c' : '#2d93e0';
-      const accentDark = isRed ? '#a82c1b' : '#185d99';
-      const accentLight = isRed ? '#ff8a73' : '#69c2ff';
+    _drawEggplantChef(ctx, chef, heldItem, isControlled, t) {
+      const accent = '#e8523c';
+      const accentDark = '#a82c1b';
+      const accentLight = '#ff8a73';
       const fx = Number.isFinite(chef.facingX) ? chef.facingX : 0;
       const fy = Number.isFinite(chef.facingY) ? chef.facingY : 1;
       const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3 + chef.color) * 0.9;
@@ -2564,175 +2566,236 @@
       // 1. Soft Ground Contact Shadow
       ctx.fillStyle = 'rgba(35, 20, 8, 0.30)';
       ctx.beginPath();
-      ctx.ellipse(0, 16, 19, 9.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 16, 19.5, 9.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Active controlled luminous underfoot ring
+      // Active controlled luminous red underfoot ring
       if (isControlled) {
         const pulse = 1 + Math.sin(t * 6) * 0.05;
-        ctx.strokeStyle = isRed ? 'rgba(232, 82, 60, 0.82)' : 'rgba(45, 147, 224, 0.82)';
+        ctx.strokeStyle = 'rgba(232, 82, 60, 0.85)';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.ellipse(0, 15.5, 22.5 * pulse, 11.2 * pulse, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 15.5, 23 * pulse, 11.4 * pulse, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // If facing UP, draw held item cleanly behind the chef's head/shoulders!
+      // If facing UP, draw held item cleanly behind the eggplant body
       if (heldItem && facingUp) {
         this._drawHeldItem(ctx, heldItem, hx, hy - bob, t);
       }
 
-      // 2. Animated 3D Stepping Shoes
-      ctx.fillStyle = '#3b2416';
-      ctx.beginPath();
-      ctx.ellipse(-6.5, 13 + stepStride * 0.55, 5.2, 3.6, 0, 0, Math.PI * 2);
-      ctx.ellipse(6.5, 13 - stepStride * 0.55, 5.2, 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 228, 196, 0.28)';
-      ctx.beginPath();
-      ctx.ellipse(-7.5, 12 + stepStride * 0.55, 2.2, 1.2, 0, 0, Math.PI * 2);
-      ctx.ellipse(5.5, 12 - stepStride * 0.55, 2.2, 1.2, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // 2. Cute Waddling Jellycat Corduroy Plush Feet
+      for (const [side, offset] of [[-1, stepStride * 0.55], [1, -stepStride * 0.55]]) {
+        const lx = side * 6.5;
+        const ly = 13.5 + offset;
+        ctx.fillStyle = '#4f352a';
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, 4.8, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 224, 200, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(lx - 1, ly - 1.1, 2.0, 1.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Apply lively walking/idle vertical bounce
+      // Apply bouncy waddle motion
       ctx.translate(0, -bob);
 
-      // 3. 3D Shaded Chef Tunic & Colored Bistro Apron
-      const bodyGrad = ctx.createLinearGradient(-15, -6, 15, 12);
-      bodyGrad.addColorStop(0, '#ffffff');
-      bodyGrad.addColorStop(0.65, '#f2ece2');
-      bodyGrad.addColorStop(1, '#cfc5b6');
-      ctx.fillStyle = bodyGrad;
-      fillRoundRect(ctx, -14, -7, 28, 20, 10);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(72, 46, 26, 0.35)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      // 3. Plump Pear/Teardrop Plush Lavender-Plum Eggplant Body!
+      const bodyPath = () => {
+        ctx.beginPath();
+        ctx.moveTo(0, -29);
+        ctx.bezierCurveTo(9.5, -28.5, 13.5, -16, 16.2, -3);
+        ctx.bezierCurveTo(18.2, 6.8, 12.2, 13.5, 0, 13.5);
+        ctx.bezierCurveTo(-12.2, 13.5, -18.2, 6.8, -16.2, -3);
+        ctx.bezierCurveTo(-13.5, -16, -9.5, -28.5, 0, -29);
+        ctx.closePath();
+      };
 
-      // Colored waist apron with 3D cylindrical gradient
-      const apronGrad = ctx.createLinearGradient(-13, 0, 13, 0);
+      const bodyGrad = ctx.createRadialGradient(-5.5, -15, 2.5, 0, -5, 26);
+      bodyGrad.addColorStop(0, '#ba9acc');
+      bodyGrad.addColorStop(0.50, '#8d6ca2');
+      bodyGrad.addColorStop(1, '#5d3e72');
+      ctx.fillStyle = bodyGrad;
+      bodyPath();
+      ctx.fill();
+
+      // Soft plush velvet highlight sheen on upper-left cheek
+      ctx.save();
+      bodyPath();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(248, 232, 255, 0.20)';
+      ctx.beginPath();
+      ctx.ellipse(-7, -14, 5.2, 10.5, 0.22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cute Red Chef Waist Apron wrapped snugly across lower plump eggplant belly!
+      const apronGrad = ctx.createLinearGradient(-15, 3, 15, 13);
       apronGrad.addColorStop(0, accentLight);
       apronGrad.addColorStop(0.45, accent);
       apronGrad.addColorStop(1, accentDark);
       ctx.fillStyle = apronGrad;
-      fillRoundRect(ctx, -12.5, 2.5, 25, 10.5, 5);
+      fillRoundRect(ctx, -16, 3.2, 32, 11.5, 4);
       ctx.fill();
-
-      // Colored chef neckerchief collar
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.ellipse(0, -6.5, 10.5, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Cute double-breasted coat buttons
+      // Crisp white apron waist ribbon
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.fillRect(-16, 3.0, 32, 2.0);
       if (!facingUp) {
-        ctx.fillStyle = '#5c4b3c';
-        ctx.beginPath();
-        ctx.arc(-3.5, -1, 1.2, 0, Math.PI * 2);
-        ctx.arc(3.5, -1, 1.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 4. 3D Shaded Chibi Head
-      const headGrad = ctx.createRadialGradient(-4.5, -19, 2, 0, -14, 15.5);
-      headGrad.addColorStop(0, '#fff2e3');
-      headGrad.addColorStop(0.6, '#ffdfc4');
-      headGrad.addColorStop(1, '#e3b28d');
-      ctx.fillStyle = headGrad;
-      ctx.beginPath();
-      ctx.arc(0, -14, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(110, 68, 40, 0.28)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-
-      // Cute hair tuft peeking from back/sides
-      ctx.fillStyle = isRed ? '#5e341e' : '#2e2b38';
-      ctx.beginPath();
-      ctx.arc(0, -15, 13.8, Math.PI * 1.05, Math.PI * 1.95);
-      ctx.fill();
-
-      // Expressive face (hidden when facing straight away!)
-      if (!facingUp) {
-        const ex = fx * 3.8;
-        const ey = fy * 2.0;
-        // Eyes with lively tiny white highlight
-        ctx.fillStyle = '#261810';
-        ctx.beginPath();
-        ctx.arc(-4.6 + ex, -14 + ey, 2.3, 0, Math.PI * 2);
-        ctx.arc(4.6 + ex, -14 + ey, 2.3, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(-4.5, 7.0, 9, 4.2);
+      } else {
+        // Cute little tied apron bow on back when facing away!
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(-5.3 + ex, -14.8 + ey, 0.8, 0, Math.PI * 2);
-        ctx.arc(3.9 + ex, -14.8 + ey, 0.8, 0, Math.PI * 2);
+        ctx.ellipse(-3.2, 4.5, 3.2, 1.8, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(3.2, 4.5, 3.2, 1.8, 0.25, 0, Math.PI * 2);
         ctx.fill();
-        // Rosy cheeks
-        ctx.fillStyle = 'rgba(255, 118, 112, 0.45)';
+      }
+      ctx.restore();
+
+      // Soft velvety outer outline around eggplant body
+      ctx.strokeStyle = '#4a2e5c';
+      ctx.lineWidth = 1.25;
+      bodyPath();
+      ctx.stroke();
+
+      // 4. ICONIC "乖巧" JELLYCAT FACE (bead eyes, plump plum-berry cheeks, sweet stitched smile!)
+      if (!facingUp) {
+        const ex = fx * 2.8;
+        const ey = fy * 1.5;
+
+        // Signature plump dark-plum/berry blush cheeks right beside the smile!
+        ctx.fillStyle = 'rgba(98, 44, 114, 0.62)';
         ctx.beginPath();
-        ctx.ellipse(-8.2 + ex * 0.6, -11 + ey, 2.8, 1.8, 0, 0, Math.PI * 2);
-        ctx.ellipse(8.2 + ex * 0.6, -11 + ey, 2.8, 1.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(-8.0 + ex * 0.72, -7.8 + ey, 3.8, 2.7, -0.1, 0, Math.PI * 2);
+        ctx.ellipse(8.0 + ex * 0.72, -7.8 + ey, 3.8, 2.7, 0.1, 0, Math.PI * 2);
         ctx.fill();
-        // Cheerful tiny smile
-        ctx.strokeStyle = '#6e3a24';
-        ctx.lineWidth = 1.3;
+        ctx.fillStyle = 'rgba(138, 68, 148, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(-8.3 + ex * 0.72, -8.3 + ey, 2.0, 1.3, 0, 0, Math.PI * 2);
+        ctx.ellipse(7.7 + ex * 0.72, -8.3 + ey, 2.0, 1.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glossy black bead eyes
+        ctx.fillStyle = '#1c1121';
+        ctx.beginPath();
+        ctx.arc(-4.5 + ex, -13.8 + ey, 2.25, 0, Math.PI * 2);
+        ctx.arc(4.5 + ex, -13.8 + ey, 2.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(-5.1 + ex, -14.5 + ey, 0.75, 0, Math.PI * 2);
+        ctx.arc(3.9 + ex, -14.5 + ey, 0.75, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sweet tiny stitched "乖巧" U-smile
+        ctx.strokeStyle = '#24142b';
+        ctx.lineWidth = 1.45;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(ex * 0.8, -11.5 + ey, 2.5, 0.2, Math.PI - 0.2);
+        ctx.arc(ex * 0.85, -9.8 + ey, 3.1, 0.18, Math.PI - 0.18);
         ctx.stroke();
       }
 
-      // 5. Tall Pleated 3D White Chef Toque Hat!
-      const hatGrad = ctx.createLinearGradient(-12, -38, 12, -23);
-      hatGrad.addColorStop(0, '#ffffff');
-      hatGrad.addColorStop(0.65, '#f7f3ec');
-      hatGrad.addColorStop(1, '#d8d0c3');
-      ctx.fillStyle = hatGrad;
+      // 5. Iconic Moss-Green Plush 5-Petal Calyx Cap & Curved Olive Stem!
+      // Soft shadow cast by green petals onto purple forehead
+      ctx.fillStyle = 'rgba(46, 22, 58, 0.25)';
       ctx.beginPath();
-      ctx.arc(-6.5, -31, 7.2, 0, Math.PI * 2);
-      ctx.arc(6.5, -31, 7.2, 0, Math.PI * 2);
-      ctx.arc(0, -34.5, 8.8, 0, Math.PI * 2);
+      ctx.ellipse(0, -23.0, 11.8, 3.8, 0, 0, Math.PI * 2);
       ctx.fill();
-      fillRoundRect(ctx, -11.5, -30, 23, 7.5, 2.5);
-      ctx.fill();
-      // Subtle toque pleats
-      ctx.strokeStyle = 'rgba(148, 136, 120, 0.35)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(-4, -36);
-      ctx.lineTo(-4, -27);
-      ctx.moveTo(4, -36);
-      ctx.lineTo(4, -27);
-      ctx.stroke();
-      // Colored hat ribbon
-      ctx.fillStyle = accent;
-      ctx.fillRect(-11.5, -25.5, 23, 3.8);
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.fillRect(-11.5, -25.5, 11, 1.3);
 
-      // 6. Cute 3D Hands & Held Item (in front when facing side/south)
+      // Chunky curved plush olive stem rising slightly to the right
+      ctx.strokeStyle = '#4f5c24';
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -29.5);
+      ctx.quadraticCurveTo(0.8, -36.5, 4.4, -39.2);
+      ctx.stroke();
+      ctx.strokeStyle = '#8b9d4c';
+      ctx.lineWidth = 4.0;
+      ctx.beginPath();
+      ctx.moveTo(0, -29.5);
+      ctx.quadraticCurveTo(0.8, -36.5, 4.4, -39.2);
+      ctx.stroke();
+      ctx.strokeStyle = '#b4c76f';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-0.5, -31.5);
+      ctx.quadraticCurveTo(0.3, -36.0, 3.5, -38.6);
+      ctx.stroke();
+
+      // 5 plush wavy rounded moss-green calyx petals draping down over the top!
+      const calyxGrad = ctx.createLinearGradient(-11, -31, 11, -20);
+      calyxGrad.addColorStop(0, '#9fb05a');
+      calyxGrad.addColorStop(0.55, '#7c8d40');
+      calyxGrad.addColorStop(1, '#586629');
+      const petals = [
+        { x: -9.8, y: -25.0, rx: 3.8, ry: 5.0, rot: 0.48 },
+        { x: 9.8, y: -25.0, rx: 3.8, ry: 5.0, rot: -0.48 },
+        { x: -4.9, y: -23.4, rx: 3.7, ry: 5.4, rot: 0.18 },
+        { x: 4.9, y: -23.4, rx: 3.7, ry: 5.4, rot: -0.18 },
+        { x: 0, y: -22.8, rx: 3.8, ry: 5.6, rot: 0 },
+      ];
+      for (const p of petals) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = calyxGrad;
+        ctx.strokeStyle = '#485420';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Plush top green cap dome uniting petals
+      ctx.fillStyle = '#8b9d4c';
+      ctx.beginPath();
+      ctx.ellipse(0, -28.0, 8.8, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny cute crimson bow ribbon tied neatly at stem base (marks Red player!)
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = accentDark;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.ellipse(-3.6, -31.2, 3.2, 1.9, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(3.6, -31.2, 3.2, 1.9, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accentLight;
+      ctx.beginPath();
+      ctx.arc(0, -31.2, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 6. Cute Tiny Plush Stubby Hands holding items or wiggling cheerfully!
       if (heldItem) {
         if (!facingUp) {
           this._drawHeldItem(ctx, heldItem, hx, hy, t);
         }
-        // Little peach hands gripping the sides of the held item
-        const perpX = -fy * 9;
-        const perpY = fx * 6;
-        ctx.fillStyle = '#ffdfc4';
-        ctx.strokeStyle = 'rgba(120, 74, 42, 0.35)';
-        ctx.lineWidth = 1;
+        const perpX = -fy * 9.5;
+        const perpY = fx * 6.5;
+        ctx.fillStyle = '#8b6a9e';
+        ctx.strokeStyle = '#4a2e5c';
+        ctx.lineWidth = 1.0;
         for (const sign of [-1, 1]) {
           ctx.beginPath();
-          ctx.arc(hx * 0.65 + perpX * sign, hy * 0.65 + perpY * sign + 1, 3.6, 0, Math.PI * 2);
+          ctx.arc(hx * 0.65 + perpX * sign, hy * 0.65 + perpY * sign + 1, 3.7, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
       } else {
-        // Swinging idle/walking little arms on sides
-        ctx.fillStyle = '#ffdfc4';
+        ctx.fillStyle = '#856499';
+        ctx.strokeStyle = '#4a2e5c';
+        ctx.lineWidth = 1.0;
         ctx.beginPath();
-        ctx.arc(-14.5, 0 + stepStride * 0.4, 3.5, 0, Math.PI * 2);
-        ctx.arc(14.5, 0 - stepStride * 0.4, 3.5, 0, Math.PI * 2);
+        ctx.arc(-16.2, -0.5 + stepStride * 0.45, 3.6, 0, Math.PI * 2);
+        ctx.arc(16.2, -0.5 - stepStride * 0.45, 3.6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
 
       ctx.restore();
@@ -3110,7 +3173,7 @@
       const isRed = chef.color === 1;
       const accent = isRed ? '#e8523c' : '#2d93e0';
       const bob = chef.moving ? Math.abs(Math.sin(chef.walkPhase)) * 4.2 : Math.sin(t * 3 + chef.color) * 0.9;
-      const label = (isControlled ? '▼ ' : '') + (this.names[chef.color] || (isRed ? '红帽' : '高地小牛'));
+      const label = (isControlled ? '▼ ' : '') + (this.names[chef.color] || (isRed ? '乖巧茄子' : '高地小牛'));
 
       ctx.save();
       ctx.translate(chef.x, chef.y - bob);
