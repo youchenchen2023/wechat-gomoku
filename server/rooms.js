@@ -370,7 +370,7 @@ class RoomManager {
       swappedThisRound: false,
       board: initialBoard,
       fw: gameType === GAME_FIREWATER ? firewater.createInitialFirewaterState(0) : null,
-      kc: gameType === GAME_KITCHEN ? kitchen.createInitialKitchenState(0) : null,
+      kc: gameType === GAME_KITCHEN ? kitchen.createInitialKitchenState(payload.levelIndex || 0) : null,
       moves: [],
       turn: 1,
       inCheck: false,
@@ -1575,16 +1575,6 @@ class RoomManager {
     if (room.gameType !== GAME_KITCHEN || !room.kc) return;
 
     const nextIdx = kitchen.clampLevelIndex(payload.levelIndex);
-    const maxUnlocked = kitchen.computeMaxUnlockedLevel(room.kc.completedLevels);
-    if (nextIdx > maxUnlocked) {
-      this._sendError(
-        ws,
-        'LEVEL_LOCKED',
-        `请先在第 ${maxUnlocked + 1} 关拿到至少 1 颗星，才能解锁第 ${nextIdx + 1} 关`
-      );
-      return;
-    }
-
     const completed = room.kc.completedLevels;
     const stars = room.kc.bestStars;
     room.kc = kitchen.createInitialKitchenState(nextIdx, completed, stars);

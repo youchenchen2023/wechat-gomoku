@@ -284,13 +284,9 @@
     return Math.min(LEVELS.length - 1, n);
   }
 
-  function computeMaxUnlockedLevel(completedLevels = []) {
-    const cleared = new Set(completedLevels);
-    let unlocked = 0;
-    while (unlocked < LEVELS.length - 1 && cleared.has(unlocked)) {
-      unlocked += 1;
-    }
-    return unlocked;
+  function computeMaxUnlockedLevel() {
+    // All 4 restaurant kitchens are freely selectable from the start
+    return LEVELS.length - 1;
   }
 
   function computeStars(score, levelIndex) {
@@ -358,7 +354,7 @@
   function createInitialKitchenState(levelIndex = 0, completedLevels = [], bestStars = {}) {
     const completed = Array.from(new Set(completedLevels)).sort((a, b) => a - b);
     const maxUnlockedLevel = computeMaxUnlockedLevel(completed);
-    const idx = Math.min(clampLevelIndex(levelIndex), maxUnlockedLevel);
+    const idx = clampLevelIndex(levelIndex);
     const parsed = parseLevelGrid(idx);
     const lvl = parsed.level;
 

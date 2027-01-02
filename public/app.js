@@ -127,6 +127,7 @@
     checkersRuleSection: document.getElementById('checkers-rule-section'),
     firewaterRuleSection: document.getElementById('firewater-rule-section'),
     kitchenRuleSection: document.getElementById('kitchen-rule-section'),
+    kcLobbyLevels: document.getElementById('kc-lobby-levels'),
     btnRuleRenju: document.getElementById('btn-rule-renju'),
     btnRuleFree: document.getElementById('btn-rule-free'),
     btnCheckersClassic: document.getElementById('btn-checkers-classic'),
@@ -281,6 +282,7 @@
     selectedGameType: 'gomoku',
     selectedRuleMode: 'renju',
     selectedCheckersRule: 'classic',
+    selectedKitchenLevel: 0,
     fwSoloTry: false,
     fwSoloCompleted: new Set(),
     kcSoloTry: false,
@@ -1079,12 +1081,16 @@
     }
     const isSolo = state.room.status === 'waiting' && state.kcSoloTry;
     kitchenGame.setSoloMode(isSolo);
+    const initialIdx = state.room.kitchen ? state.room.kitchen.levelIndex : 0;
     kitchenGame.applyServerMeta({
       selfColor: self ? self.color : 1,
       names,
       kitchenState: isSolo ? null : state.room.kitchen,
       resetChefs,
     });
+    if (isSolo && resetChefs) {
+      kitchenGame.loadLevel(initialIdx, null, { resetChefs: true });
+    }
     if (state.room.status === 'playing' || isSolo) {
       kitchenGame.start();
       sound.startKitchenBgm();
@@ -1108,16 +1114,8 @@
   }
 
   function getKitchenMaxUnlocked() {
-    if (!state.room || !isKitchenRoom()) return 0;
-    const total = global.KitchenCore.LEVELS.length;
-    if (state.room.status === 'waiting' && state.kcSoloTry) {
-      let u = 0;
-      while (u < total - 1 && state.kcSoloCompleted.has(u)) {
-        u += 1;
-      }
-      return u;
-    }
-    return Number(state.room.kitchen?.maxUnlockedLevel) || 0;
+    // All 4 Kitchen levels are freely selectable!
+    return global.KitchenCore.LEVELS.length - 1;
   }
 
   function renderFirewaterHudOnly() {
@@ -1550,7 +1548,6 @@
             passed: global.KitchenCore.computeStars(kc.score, kc.levelIndex) >= 1,
           };
           const hasNext = kc.levelIndex + 1 < totalLevels;
-          const canAdvance = hasNext && stats.passed;
 
           el.fwClearMedal.textContent = stats.stars === 3 ? '🏆' : stats.passed ? '🍳' : '😅';
           el.fwClearStars.querySelectorAll('.fw-star').forEach((star, i) => {
@@ -1565,9 +1562,9 @@
             el.fwClearTitle.textContent = `第 ${kc.levelIndex + 1} 关圆满打烊！`;
           }
 
-          el.fwClearSub.textContent = `总分 ${stats.score} · 成功出餐 ${stats.servedCount} 盘 · 最高 ${stats.maxCombo} 连击${canAdvance ? ` · 已解锁第 ${kc.levelIndex + 2} 关` : ''}`;
-          el.btnFwNext.classList.toggle('hidden', !canAdvance);
-          if (canAdvance) {
+          el.fwClearSub.textContent = `总分 ${stats.score} · 成功出餐 ${stats.servedCount} 盘 · 最高 ${stats.maxCombo} 连击`;
+          el.btnFwNext.classList.toggle('hidden', !hasNext);
+          if (hasNext) {
             el.btnFwNext.textContent = `进入第 ${kc.levelIndex + 2} 关 →`;
           }
         }
@@ -2041,6 +2038,17 @@
   el.btnCheckersClassic.addEventListener('click', () => setCheckersRule('classic'));
   el.btnCheckersSuper.addEventListener('click', () => setCheckersRule('super'));
 
+  if (el.kcLobbyLevels) {
+    el.kcLobbyLevels.addEventListener('click', (e) => {
+      const btn = e.target.closest('.kc-lvl-pick');
+      if (!btn) return;
+      state.selectedKitchenLevel = Number(btn.dataset.level) || 0;
+      el.kcLobbyLevels.querySelectorAll('.kc-lvl-pick').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.level) === state.selectedKitchenLevel);
+      });
+    });
+  }
+
   el.btnCreateRoom.addEventListener('click', () => {
     const nickname = el.inputNickname.value.trim();
     saveNickname(nickname);
@@ -2053,6 +2061,7 @@
       nickname,
       gameType: state.selectedGameType,
       ruleMode,
+      levelIndex: state.selectedGameType === 'kitchen' ? state.selectedKitchenLevel : undefined,
     });
   });
 
@@ -2612,13 +2621,12 @@
     const idx = Number(btn.dataset.level) || 0;
 
     if (isKitchenRoom()) {
-      const maxUnlocked = getKitchenMaxUnlocked();
-      if (idx > maxUnlocked) {
-        showToast(`请先在第 ${maxUnlocked + 1} 关拿到至少 1 颗星，才能解锁第 ${idx + 1} 关！`);
-        return;
-      }
       if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
         kitchenGame.loadLevel(idx, null, { resetChefs: true });
+        if (state.room.kitchen) {
+          state.room.kitchen.levelIndex = idx;
+          state.room.kitchen.levelName = global.KitchenCore.LEVELS[idx].name;
+        }
         renderRoom();
       } else {
         sendWS({ type: 'kc_select_level', levelIndex: idx });
@@ -2652,6 +2660,10 @@
       const nextIdx = Math.min(global.KitchenCore.LEVELS.length - 1, kitchenGame.levelIndex + 1);
       if (state.room && state.room.status === 'waiting' && state.kcSoloTry) {
         kitchenGame.loadLevel(nextIdx, null, { resetChefs: true });
+        if (state.room.kitchen) {
+          state.room.kitchen.levelIndex = nextIdx;
+          state.room.kitchen.levelName = global.KitchenCore.LEVELS[nextIdx].name;
+        }
         renderRoom();
       } else {
         sendWS({ type: 'kc_select_level', levelIndex: nextIdx });

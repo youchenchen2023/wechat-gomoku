@@ -403,6 +403,26 @@ body {
   color: #ffffff;
 }
 
+.kc-lvl-pick {
+  border: 1.5px solid var(--border-soft);
+  background: #fffdf9;
+  color: var(--ink-secondary);
+  font-family: inherit;
+  cursor: pointer;
+  padding: 5px 10px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.kc-lvl-pick:hover {
+  border-color: var(--accent-jade);
+}
+
+.kc-lvl-pick.active {
+  border-color: var(--accent-jade);
+  background: var(--accent-jade);
+  color: #ffffff;
+}
+
 .fw-journey-arrow {
   color: var(--ink-muted);
   font-size: 11px;

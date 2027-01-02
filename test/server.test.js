@@ -613,7 +613,7 @@ test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serv
     const j1 = await c1.next((m) => m.type === 'joined');
     assert.equal(j1.state.gameType, 'kitchen');
     assert.equal(j1.state.kitchen.levelIndex, 0);
-    assert.equal(j1.state.kitchen.maxUnlockedLevel, 0);
+    assert.equal(j1.state.kitchen.maxUnlockedLevel, 3);
 
     c2.send({ type: 'join_room', roomId: j1.roomId, nickname: '阿蓝' });
     const j2 = await c2.next((m) => m.type === 'joined');
@@ -621,10 +621,15 @@ test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serv
     await c1.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
     await c2.next((m) => m.type === 'state' && m.event?.kind === 'player_joined');
 
-    // 1. Sequential level lock rejects jumping to Level 2 before earning 1 star
-    c1.send({ type: 'kc_select_level', levelIndex: 1 });
-    const lockErr = await c1.next((m) => m.type === 'error');
-    assert.equal(lockErr.code, 'LEVEL_LOCKED');
+    // 1. Free level selection allows jumping directly to Level 3 (index 2) and back to Level 1!
+    c1.send({ type: 'kc_select_level', levelIndex: 2 });
+    const lvl3 = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');
+    assert.equal(lvl3.state.kitchen.levelIndex, 2);
+
+    c1.send({ type: 'kc_select_level', levelIndex: 0 });
+    await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');
+    await c2.next((m) => m.type === 'state' && m.event?.kind === 'kc_level_changed');
 
     // 2. Position sync relays to partner
     c1.send({ type: 'kc_pos', x: 224, y: 184, facingX: 0, facingY: -1, moving: true });
