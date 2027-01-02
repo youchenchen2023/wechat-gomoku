@@ -213,3 +213,43 @@ test('Level 3 split kitchen pass-through burger co-op & Level 4 dirty plate wash
   assert.equal(kc4.roundStats.passed, true);
   assert.ok(endRes.events.some((e) => e.kind === 'round_finished'));
 });
+
+test('Level 3 Throw mechanic: toss over divider onto floor + pickup, mid-air partner catch, and pan slam-dunk', () => {
+  const kc = KC.createInitialKitchenState(2);
+  // Position Chef 1 on left side at col 6, row 3 facing right toward divider col 7
+  kc.chefs[1] = { x: 6 * KC.TILE + 32, y: KC.HUD_TOP_H + 3 * KC.TILE + 32, facingX: 1, facingY: 0 };
+  // Position Chef 2 far away at col 12, row 5
+  kc.chefs[2] = { x: 12 * KC.TILE + 32, y: KC.HUD_TOP_H + 5 * KC.TILE + 32, facingX: -1, facingY: 0 };
+
+  // 1. Throw chopped tomato RIGHT OVER col 7 divider -> lands cleanly on right side floor (col 9, row 3)!
+  kc.held[1] = { kind: 'food', ingredient: 'tomato', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const toss1 = KC.performThrow(kc, 1, kc.chefs[1].x, kc.chefs[1].y, 1, 0);
+  assert.equal(toss1.changed, true);
+  assert.equal(toss1.effect, 'throw_land');
+  assert.ok(toss1.col > 7, 'thrown food must clear col 7 divider onto right side');
+  assert.equal(kc.held[1], null);
+  assert.equal(kc.items[KC.tileKey(toss1.col, toss1.row)].ingredient, 'tomato');
+
+  // Chef 2 picks up the thrown tomato cleanly off the floor!
+  const pick = KC.performInteract(kc, 2, toss1.col, toss1.row);
+  assert.equal(pick.changed, true);
+  assert.equal(kc.held[2].ingredient, 'tomato');
+  kc.held[2] = null;
+
+  // 2. Mid-air partner catch! Put Chef 2 empty-handed on right side at col 9, row 3
+  kc.chefs[2] = { x: 9 * KC.TILE + 32, y: KC.HUD_TOP_H + 3 * KC.TILE + 32, facingX: -1, facingY: 0 };
+  kc.held[1] = { kind: 'food', ingredient: 'lettuce', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const caught = KC.performThrow(kc, 1, kc.chefs[1].x, kc.chefs[1].y, 1, 0);
+  assert.equal(caught.changed, true);
+  assert.equal(caught.effect, 'throw_catch');
+  assert.equal(kc.held[2].ingredient, 'lettuce');
+
+  // 3. Slam dunk chopped meat straight into Frying Pan at (9,0)!
+  kc.chefs[2] = { x: 9 * KC.TILE + 32, y: KC.HUD_TOP_H + 2 * KC.TILE + 32, facingX: 0, facingY: -1 };
+  kc.held[2] = { kind: 'food', ingredient: 'meat', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const dunk = KC.performThrow(kc, 2, kc.chefs[2].x, kc.chefs[2].y, 0, -1);
+  assert.equal(dunk.changed, true);
+  assert.equal(dunk.effect, 'throw_dunk');
+  assert.equal(kc.items['9,0'].state, 'cooking');
+  assert.equal(kc.items['9,0'].ingredient, 'meat');
+});

@@ -1551,6 +1551,57 @@ class RoomManager {
     }
   }
 
+  kcThrow(ws, payload = {}) {
+    const ctx = this._getContext(ws);
+    if (!ctx) return;
+    const { room, player } = ctx;
+    if (room.gameType !== GAME_KITCHEN || room.status !== 'playing' || !room.kc) return;
+
+    const x = Number.isFinite(Number(payload.x)) ? Number(payload.x) : room.kc.chefs[player.color]?.x;
+    const y = Number.isFinite(Number(payload.y)) ? Number(payload.y) : room.kc.chefs[player.color]?.y;
+    const fx = Number.isFinite(Number(payload.facingX)) ? Number(payload.facingX) : 0;
+    const fy = Number.isFinite(Number(payload.facingY)) ? Number(payload.facingY) : 1;
+
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      room.kc.chefs[player.color] = {
+        ...room.kc.chefs[player.color],
+        x,
+        y,
+        facingX: fx,
+        facingY: fy,
+      };
+    }
+
+    const res = kitchen.performThrow(room.kc, player.color, x, y, fx, fy);
+    room.updatedAt = Date.now();
+    if (!res.changed) {
+      if (res.notice) {
+        ws.sendJSON({ type: 'kc_notice', message: res.notice });
+      }
+      return;
+    }
+
+    const serialized = kitchen.serializeKitchenState(room.kc);
+    for (const p of room.players) {
+      if (p.connected && p.ws) {
+        p.ws.sendJSON({
+          type: 'kc_event',
+          kind: res.effect || 'throw_land',
+          byColor: player.color,
+          col: res.col,
+          row: res.row,
+          item: res.item,
+          fromX: res.fromX,
+          fromY: res.fromY,
+          toX: res.toX,
+          toY: res.toY,
+          catcherColor: res.catcherColor || null,
+          kitchen: serialized,
+        });
+      }
+    }
+  }
+
   kcRestartLevel(ws) {
     const ctx = this._getContext(ws);
     if (!ctx) return;

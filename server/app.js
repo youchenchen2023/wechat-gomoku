@@ -222,6 +222,9 @@ function createApp(options = {}) {
           case 'kc_work':
             roomManager.kcWork(ws, msg);
             break;
+          case 'kc_throw':
+            roomManager.kcThrow(ws, msg);
+            break;
           case 'kc_restart':
             roomManager.kcRestartLevel(ws);
             break;

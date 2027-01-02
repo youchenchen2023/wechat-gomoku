@@ -417,6 +417,9 @@
     onWork: (payload) => {
       sendWS({ type: 'kc_work', ...payload });
     },
+    onThrow: (payload) => {
+      sendWS({ type: 'kc_throw', ...payload });
+    },
     onNotice: (message) => {
       showToast(message, 2000);
     },
@@ -2708,18 +2711,19 @@
   el.btnKcWork.addEventListener('pointercancel', releaseKcWork);
   el.btnKcWork.addEventListener('lostpointercapture', releaseKcWork);
 
-  // Periodically refresh contextual work button label ("切 菜" / "洗 盘" / "切 / 冲") & solo HUD
+  // Periodically refresh contextual work button label ("扔 菜" / "切 菜" / "洗 盘" / "切 / 冲") & solo HUD
   setInterval(() => {
     if (isKitchenRoom() && kitchenGame.active) {
       const hint = kitchenGame.getActionButtonHint();
-      if (el.btnKcWork.textContent !== hint) {
-        el.btnKcWork.textContent = hint;
+      if (el.btnKcWork.textContent !== hint.label) {
+        el.btnKcWork.textContent = hint.label;
       }
+      el.btnKcWork.classList.toggle('kc-throw-ready', Boolean(hint.isThrow));
       if (state.kcSoloTry) {
         renderKitchenHudOnly();
       }
     }
-  }, 180);
+  }, 120);
 
   global.addEventListener('keydown', (e) => {
     if (!isKitchenRoom() || !kitchenGame.active) return;

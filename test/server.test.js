@@ -652,6 +652,16 @@ test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serv
     await c2.next((m) => m.type === 'kc_event' && (m.kind === 'chop' || m.kind === 'chop_done'));
     assert.ok(chop1.kitchen.items['5,0'].chopSec > 0);
 
+    // 3.5 Chef 1 grabs another tomato & throws it across kitchen via kc_throw!
+    c1.send({ type: 'kc_interact', col: 3, row: 0, x: 224, y: 184 });
+    await c1.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
+    await c2.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
+    c1.send({ type: 'kc_throw', x: 224, y: 248, facingX: 1, facingY: 0 });
+    const thrown = await c1.next((m) => m.type === 'kc_event' && m.kind.startsWith('throw_'));
+    await c2.next((m) => m.type === 'kc_event' && m.kind.startsWith('throw_'));
+    assert.equal(thrown.kitchen.held[1], null);
+    assert.equal(thrown.item.ingredient, 'tomato');
+
     // 4. Role swap & restart
     c2.send({ type: 'kc_swap_roles' });
     const swapped = await c1.next((m) => m.type === 'state' && m.event?.kind === 'kc_roles_swapped');

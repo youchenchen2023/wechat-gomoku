@@ -507,7 +507,7 @@
     return Math.hypot(chef.x - cx, chef.y - cy) <= TILE * 1.65;
   }
 
-  // Smart Contextual Interact (Pick Up / Drop / Combine / Scoop / Serve / Trash)
+  // Smart Contextual Interact (Pick Up / Drop / Combine / Scoop / Serve / Trash / Floor Pickup)
   function performInteract(kc, chefColor, col, row) {
     if (!kc || kc.roundStatus !== 'playing') return { changed: false };
     if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return { changed: false };
@@ -515,11 +515,45 @@
     const parsed = parseLevelGrid(kc.levelIndex);
     const lvl = parsed.level;
     const cell = parsed.grid[row][col];
-    if (!cell || !cell.solid) return { changed: false };
+    if (!cell) return { changed: false };
 
     const key = tileKey(col, row);
     const held = kc.held[chefColor];
     const stationItem = kc.items[key] || null;
+
+    // 0. WALKABLE FLOOR PICKUP (for thrown ingredients landed on the floor!)
+    if (!cell.solid) {
+      let targetKey = stationItem ? key : null;
+      let targetCol = col;
+      let targetRow = row;
+      // Also allow picking up a floor item directly under the chef's feet
+      if (!targetKey && kc.chefs && kc.chefs[chefColor]) {
+        const sc = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(kc.chefs[chefColor].x / TILE)));
+        const sr = Math.max(0, Math.min(GRID_ROWS - 1, Math.floor((kc.chefs[chefColor].y - HUD_TOP_H) / TILE)));
+        const selfKey = tileKey(sc, sr);
+        if (!parsed.grid[sr][sc].solid && kc.items[selfKey]) {
+          targetKey = selfKey;
+          targetCol = sc;
+          targetRow = sr;
+        }
+      }
+      if (!targetKey) return { changed: false };
+      const floorItem = kc.items[targetKey];
+      if (!held && floorItem) {
+        kc.held[chefColor] = floorItem;
+        delete kc.items[targetKey];
+        return { changed: true, effect: 'pickup', col: targetCol, row: targetRow };
+      }
+      if (held && held.kind === 'plate' && !held.dirty && floorItem && floorItem.kind === 'food') {
+        const fKey = toPlateItemKey(floorItem);
+        if (fKey && canCombineIntoPlate(held.contents, fKey, lvl.recipes)) {
+          held.contents.push(fKey);
+          delete kc.items[targetKey];
+          return { changed: true, effect: 'pickup', col: targetCol, row: targetRow };
+        }
+      }
+      return { changed: false };
+    }
 
     // 1. TRASH BIN
     if (cell.type === 'trash') {
@@ -854,6 +888,180 @@
     return { changed: false };
   }
 
+  // Overcooked-style Throw! Toss held food in a parabolic arc over counters/dividers:
+  // - Partner with empty hands catches it mid-air!
+  // - Lands straight into compatible pot/pan/plate, or onto an empty counter/board/floor!
+  function performThrow(kc, chefColor, fromX, fromY, facingX, facingY) {
+    if (!kc || kc.roundStatus !== 'playing') return { changed: false };
+    const held = kc.held[chefColor];
+    if (!held) return { changed: false };
+    if (held.kind !== 'food') {
+      return { changed: false, notice: '餐盘不能直接扔哦，放台子上递给搭档吧~' };
+    }
+
+    const parsed = parseLevelGrid(kc.levelIndex);
+    const lvl = parsed.level;
+    const rawFx = Number.isFinite(facingX) ? facingX : 0;
+    const rawFy = Number.isFinite(facingY) ? facingY : 0;
+    const len = Math.hypot(rawFx, rawFy);
+    const nx = len > 0.001 ? rawFx / len : 0;
+    const ny = len > 0.001 ? rawFy / len : 1;
+    const startX = Number.isFinite(fromX) ? fromX : (kc.chefs[chefColor]?.x ?? WORLD_W / 2);
+    const startY = Number.isFinite(fromY) ? fromY : (kc.chefs[chefColor]?.y ?? WORLD_H / 2);
+
+    const thrownSnapshot = cloneItem(held);
+    const otherColor = chefColor === 1 ? 2 : 1;
+    const otherChef = kc.chefs ? kc.chefs[otherColor] : null;
+
+    // 1. Check mid-air catch by partner chef if partner has empty hands!
+    if (otherChef && !kc.held[otherColor]) {
+      for (let d = 56; d <= 235; d += 18) {
+        const px = startX + nx * d;
+        const py = startY + ny * d;
+        if (Math.hypot(px - otherChef.x, py - otherChef.y) <= 44) {
+          kc.held[otherColor] = held;
+          kc.held[chefColor] = null;
+          return {
+            changed: true,
+            effect: 'throw_catch',
+            item: thrownSnapshot,
+            fromX: startX,
+            fromY: startY,
+            toX: otherChef.x,
+            toY: otherChef.y,
+            catcherColor: otherColor,
+          };
+        }
+      }
+    }
+
+    // Helper to try landing `held` on a given tile (col, row)
+    const tryLandOnTile = (col, row, allowFloor = true) => {
+      if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return null;
+      const cell = parsed.grid[row][col];
+      if (!cell) return null;
+      const key = tileKey(col, row);
+      const existing = kc.items[key] || null;
+      const tx = col * TILE + TILE / 2;
+      const ty = HUD_TOP_H + row * TILE + TILE / 2;
+
+      // Slam dunk into Soup Pot!
+      if (cell.type === 'pot' && existing && existing.kind === 'pot' && held.state === 'chopped') {
+        const meta = INGREDIENTS[held.ingredient];
+        if (meta && meta.potCookable && existing.state !== 'burnt' && existing.ingredients.length < 2) {
+          existing.ingredients.push(held.ingredient);
+          if (existing.ingredients.length === 2) {
+            existing.state = 'cooking';
+            existing.cookSec = Math.min(existing.cookSec, POT_COOK_TIME * 0.25);
+          } else {
+            existing.state = 'filling';
+          }
+          kc.held[chefColor] = null;
+          return { effect: 'throw_dunk', col, row, toX: tx, toY: ty };
+        }
+      }
+
+      // Slam dunk into Frying Pan!
+      if (cell.type === 'pan' && existing && existing.kind === 'pan' && held.state === 'chopped') {
+        const meta = INGREDIENTS[held.ingredient];
+        if (meta && meta.panCookable && existing.state === 'empty') {
+          existing.ingredient = held.ingredient;
+          existing.cookSec = 0;
+          existing.state = 'cooking';
+          kc.held[chefColor] = null;
+          return { effect: 'throw_dunk', col, row, toX: tx, toY: ty };
+        }
+      }
+
+      // Land directly onto compatible clean Plate!
+      if (existing && existing.kind === 'plate' && !existing.dirty) {
+        const fKey = toPlateItemKey(held);
+        if (fKey && canCombineIntoPlate(existing.contents, fKey, lvl.recipes)) {
+          existing.contents.push(fKey);
+          kc.held[chefColor] = null;
+          return { effect: 'throw_plate', col, row, toX: tx, toY: ty };
+        }
+      }
+
+      // Land on Trash bin -> toss straight into trash!
+      if (cell.type === 'trash') {
+        kc.held[chefColor] = null;
+        return { effect: 'throw_trash', col, row, toX: tx, toY: ty };
+      }
+
+      // Land on empty counter, cutting board, or plate rack
+      if ((cell.type === 'counter' || cell.type === 'cutting' || cell.type === 'plate_rack') && !existing) {
+        kc.items[key] = held;
+        kc.held[chefColor] = null;
+        return { effect: 'throw_land', col, row, toX: tx, toY: ty };
+      }
+
+      // Land on empty walkable floor tile (so food thrown over divider ALWAYS lands cleanly on partner's side!)
+      if (allowFloor && !cell.solid && !existing) {
+        kc.items[key] = held;
+        kc.held[chefColor] = null;
+        return { effect: 'throw_land', col, row, toX: tx, toY: ty };
+      }
+
+      return null;
+    };
+
+    // 2. Scan arc sample distances (prefers far cross-divider landing ~2.5-3.4 tiles, falling back smoothly inward)
+    const sampleDistances = [212, 180, 148, 116, 84, 56];
+    const visited = new Set();
+    const candidates = [];
+
+    for (const d of sampleDistances) {
+      const px = startX + nx * d;
+      const py = startY + ny * d;
+      const col = Math.floor(px / TILE);
+      const row = Math.floor((py - HUD_TOP_H) / TILE);
+      if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) continue;
+      const tk = tileKey(col, row);
+      if (visited.has(tk)) continue;
+      visited.add(tk);
+      candidates.push({ col, row });
+    }
+
+    // First pass: check priority interactive targets (pot/pan/plate) anywhere along the arc!
+    for (const { col, row } of candidates) {
+      const cell = parsed.grid[row][col];
+      const existing = kc.items[tileKey(col, row)];
+      if (
+        cell.type === 'pot' ||
+        cell.type === 'pan' ||
+        (existing && existing.kind === 'plate')
+      ) {
+        const landed = tryLandOnTile(col, row, false);
+        if (landed) {
+          return {
+            changed: true,
+            item: thrownSnapshot,
+            fromX: startX,
+            fromY: startY,
+            ...landed,
+          };
+        }
+      }
+    }
+
+    // Second pass: land on furthest open counter / cutting board / floor along the arc!
+    for (const { col, row } of candidates) {
+      const landed = tryLandOnTile(col, row, true);
+      if (landed) {
+        return {
+          changed: true,
+          item: thrownSnapshot,
+          fromX: startX,
+          fromY: startY,
+          ...landed,
+        };
+      }
+    }
+
+    return { changed: false, notice: '前方没有空位可以接住哦，换个方向扔吧！' };
+  }
+
   // Advance kitchen simulation by dt seconds (called by server tick in 2P or client loop in solo)
   function stepKitchenSimulation(kc, dt) {
     if (!kc || kc.roundStatus !== 'playing') return { events: [] };
@@ -988,6 +1196,7 @@
     serializeKitchenState,
     performInteract,
     performWork,
+    performThrow,
     stepKitchenSimulation,
   };
 

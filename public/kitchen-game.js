@@ -80,6 +80,7 @@
       this.onSyncPos = options.onSyncPos || (() => {});
       this.onInteract = options.onInteract || (() => {});
       this.onWork = options.onWork || (() => {});
+      this.onThrow = options.onThrow || (() => {});
       this.onSoloFinished = options.onSoloFinished || (() => {});
       this.onNotice = options.onNotice || (() => {});
 
@@ -109,6 +110,7 @@
 
       this.particles = [];
       this.popups = []; // { x, y, text, color, life, maxLife }
+      this.flyingItems = []; // { item, fromX, fromY, toX, toY, elapsed, dur }
       this.chopAnim = {}; // key -> timestamp
       this._lastSyncAt = 0;
       this._lastFrameAt = 0;
@@ -314,6 +316,7 @@
         };
         this.particles = [];
         this.popups = [];
+        this.flyingItems = [];
         this.chopAnim = {};
         this._bgCache = null;
         if (this.width > 0) this._buildBackgroundCache();
@@ -353,6 +356,11 @@
         combo: msg.combo,
         recipeName: msg.recipeName,
         ingredient: msg.ingredient,
+        item: msg.item,
+        fromX: msg.fromX,
+        fromY: msg.fromY,
+        toX: msg.toX,
+        toY: msg.toY,
       });
     }
 
@@ -402,11 +410,35 @@
       }
     }
 
-    // Trigger Work ("切菜 / 洗盘") OR Dash ("冲刺") if not facing workable item!
+    // Trigger Throw ("扔菜" if holding food), Work ("切菜/洗盘"), OR Dash ("冲刺")!
     triggerWorkOrDash(isInitialPress = true) {
       if (this.state.roundStatus !== 'playing') return;
       const color = this.getControlledColor();
       const chef = this.chefs[color];
+      const held = this.state.held ? this.state.held[color] : null;
+
+      // 1. Holding throwable food -> THROW in a parabolic arc!
+      if (isInitialPress && held && held.kind === 'food') {
+        if (this.soloMode) {
+          this.state.chefs[1] = { x: this.chefs[1].x, y: this.chefs[1].y, facingX: this.chefs[1].facingX, facingY: this.chefs[1].facingY };
+          this.state.chefs[2] = { x: this.chefs[2].x, y: this.chefs[2].y, facingX: this.chefs[2].facingX, facingY: this.chefs[2].facingY };
+          const res = KC.performThrow(this.state, color, chef.x, chef.y, chef.facingX, chef.facingY);
+          if (res.changed) {
+            this._handleActionFeedback(res.effect, res.col, res.row, res);
+          } else if (res.notice) {
+            this.onNotice(res.notice);
+          }
+        } else {
+          this.onThrow({
+            x: chef.x,
+            y: chef.y,
+            facingX: chef.facingX,
+            facingY: chef.facingY,
+          });
+        }
+        return;
+      }
+
       const target = KC.getFacingTile(chef.x, chef.y, chef.facingX, chef.facingY);
 
       if (target && this._canWorkOnTile(target.col, target.row)) {
@@ -452,13 +484,17 @@
 
     getActionButtonHint() {
       const color = this.getControlledColor();
+      const held = this.state.held ? this.state.held[color] : null;
+      if (held && held.kind === 'food') {
+        return { label: '扔 菜', isThrow: true };
+      }
       const chef = this.chefs[color];
       const target = KC.getFacingTile(chef.x, chef.y, chef.facingX, chef.facingY);
       if (target && this._canWorkOnTile(target.col, target.row)) {
         const cell = this.parsed.grid[target.row]?.[target.col];
-        return cell?.type === 'sink' ? '洗 盘' : '切 菜';
+        return { label: cell?.type === 'sink' ? '洗 盘' : '切 菜', isThrow: false };
       }
-      return '切 / 冲';
+      return { label: '切 / 冲', isThrow: false };
     }
 
     _tileCenter(col, row) {
@@ -541,6 +577,44 @@
         this._spawnPopup(pos.x - 36, pos.y - 16, label, '#ffe066');
         this._spawnParticles(pos.x - 12, pos.y, '#ffe066', 20, 175);
         this._spawnParticles(pos.x - 12, pos.y, '#7bf1a8', 10, 130);
+      } else if (
+        kind === 'throw_land' ||
+        kind === 'throw_catch' ||
+        kind === 'throw_dunk' ||
+        kind === 'throw_plate' ||
+        kind === 'throw_trash'
+      ) {
+        if (this.sound) {
+          this.sound.playThrow();
+          if (kind === 'throw_dunk') setTimeout(() => this.sound.playSizzle(), 220);
+          else if (kind === 'throw_catch' || kind === 'throw_plate') setTimeout(() => this.sound.playPickup(), 220);
+        }
+        const fx = Number.isFinite(info.fromX) ? info.fromX : pos.x;
+        const fy = Number.isFinite(info.fromY) ? info.fromY : pos.y;
+        const tx = Number.isFinite(info.toX) ? info.toX : pos.x;
+        const ty = Number.isFinite(info.toY) ? info.toY : pos.y;
+        if (info.item) {
+          this.flyingItems.push({
+            item: info.item,
+            fromX: fx,
+            fromY: fy,
+            toX: tx,
+            toY: ty,
+            elapsed: 0,
+            dur: 0.27,
+          });
+        }
+        this._spawnParticles(fx, fy, '#fff4d6', 7, 85);
+        if (kind === 'throw_catch') {
+          this._spawnPopup(tx, ty - 28, '接住啦!', '#7bf1a8');
+          this._spawnParticles(tx, ty, '#7bf1a8', 12, 125);
+        } else if (kind === 'throw_dunk') {
+          this._spawnPopup(tx, ty - 24, '完美进锅!', '#ffe066');
+          this._spawnParticles(tx, ty, '#ffe066', 14, 130);
+        } else if (kind === 'throw_plate') {
+          this._spawnPopup(tx, ty - 24, '精准装盘!', '#7fe3ff');
+          this._spawnParticles(tx, ty, '#7fe3ff', 12, 115);
+        }
       }
     }
 
@@ -588,6 +662,14 @@
         pop.life -= dt;
         if (pop.life <= 0) this.popups.splice(i, 1);
       }
+      for (let i = this.flyingItems.length - 1; i >= 0; i--) {
+        const fl = this.flyingItems[i];
+        fl.elapsed += dt;
+        if (fl.elapsed >= fl.dur) {
+          this._spawnParticles(fl.toX, fl.toY, '#fff3d1', 7, 85);
+          this.flyingItems.splice(i, 1);
+        }
+      }
 
       // Celebratory fireworks at end of round
       if (this._celebration) {
@@ -626,10 +708,14 @@
         }
       }
 
-      // 1. Move controlled chef
+      // 1. Move controlled chef & sync chef positions for solo interact/throw
       const controlled = this.getControlledColor();
       const chef = this.chefs[controlled];
       this._stepLocalChef(chef, dt);
+      if (this.soloMode && this.state.chefs) {
+        this.state.chefs[1] = { x: this.chefs[1].x, y: this.chefs[1].y, facingX: this.chefs[1].facingX, facingY: this.chefs[1].facingY };
+        this.state.chefs[2] = { x: this.chefs[2].x, y: this.chefs[2].y, facingX: this.chefs[2].facingX, facingY: this.chefs[2].facingY };
+      }
 
       // Hold-to-chop / hold-to-wash convenience!
       if (this.workHolding && now - this._workRepeatAt >= 260) {
@@ -879,11 +965,12 @@
       // 1. Top Order Rail (Tickets + Score + Combo + Clock)
       this._drawOrderRail(ctx, t);
 
-      // 2. Highlight tile faced by controlled chef (super clear precision feedback!)
+      // 2. Highlight tile faced by controlled chef (solid station OR floor tile holding dropped food!)
       const controlled = this.getControlledColor();
       const myChef = this.chefs[controlled];
       const faced = KC.getFacingTile(myChef.x, myChef.y, myChef.facingX, myChef.facingY);
-      if (faced && this.parsed.grid[faced.row]?.[faced.col]?.solid) {
+      const facedHasFloorItem = faced && this.state.items[KC.tileKey(faced.col, faced.row)];
+      if (faced && (this.parsed.grid[faced.row]?.[faced.col]?.solid || facedHasFloorItem)) {
         const hx = faced.col * TILE;
         const hy = HUD_TOP_H + faced.row * TILE;
         ctx.save();
@@ -892,6 +979,28 @@
         ctx.fillStyle = controlled === 1 ? 'rgba(255, 140, 80, 0.22)' : 'rgba(78, 195, 255, 0.22)';
         ctx.fillRect(hx + 2, hy + 2, TILE - 4, TILE - 4);
         ctx.strokeRect(hx + 2, hy + 2, TILE - 4, TILE - 4);
+        ctx.restore();
+      }
+
+      // 2.5 Subtle dotted throw aim trajectory when chef is holding throwable food!
+      const myHeld = this.state.held ? this.state.held[controlled] : null;
+      if (myHeld && myHeld.kind === 'food' && this.state.roundStatus === 'playing') {
+        const rawFx = Number.isFinite(myChef.facingX) ? myChef.facingX : 0;
+        const rawFy = Number.isFinite(myChef.facingY) ? myChef.facingY : 0;
+        const fLen = Math.hypot(rawFx, rawFy);
+        const nx = fLen > 0.001 ? rawFx / fLen : 0;
+        const ny = fLen > 0.001 ? rawFy / fLen : 1;
+        ctx.save();
+        ctx.fillStyle = 'rgba(186, 104, 255, 0.65)';
+        for (let step = 1; step <= 4; step++) {
+          const d = step * 44;
+          const ax = myChef.x + nx * d;
+          const ay = myChef.y + ny * d - Math.sin((step / 4.5) * Math.PI) * 16;
+          if (ax < 12 || ax > WORLD_W - 12 || ay < HUD_TOP_H + 8 || ay > WORLD_H - 8) break;
+          ctx.beginPath();
+          ctx.arc(ax, ay, 4.2 - step * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
 
@@ -927,6 +1036,29 @@
       const chefList = [this.chefs[1], this.chefs[2]].sort((a, b) => a.y - b.y);
       for (const ch of chefList) {
         this._drawChef(ctx, ch, this.state.held[ch.color], ch.color === controlled, t);
+      }
+
+      // 5.5 Parabolic Flying Thrown Ingredients!
+      for (const fl of this.flyingItems) {
+        const u = Math.max(0, Math.min(1, fl.elapsed / fl.dur));
+        const gx = fl.fromX + (fl.toX - fl.fromX) * u;
+        const gy = fl.fromY + (fl.toY - fl.fromY) * u;
+        const arcH = Math.sin(u * Math.PI) * 58;
+
+        ctx.save();
+        // Ground shadow shrinking at arc peak
+        ctx.fillStyle = 'rgba(30, 18, 10, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(gx, gy + 8, 12 * (1 - Math.sin(u * Math.PI) * 0.35), 6 * (1 - Math.sin(u * Math.PI) * 0.35), 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spinning thrown ingredient flying high over counters!
+        ctx.translate(gx, gy - arcH);
+        ctx.rotate(u * Math.PI * 2.2);
+        if (fl.item && fl.item.kind === 'food') {
+          this._drawIngredientArt(ctx, fl.item.ingredient, fl.item.state, 0, 0, 1.05);
+        }
+        ctx.restore();
       }
 
       // 6. Particles

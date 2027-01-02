@@ -1638,6 +1638,12 @@ body {
   color: #ffffff;
 }
 
+.kc-work-btn.kc-throw-ready {
+  background: linear-gradient(180deg, #a855f7 0%, #7c3aed 100%);
+  border-color: #f3e8ff;
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.55), 0 4px 12px rgba(0, 0, 0, 0.24);
+}
+
 .room-view.fw-immersive .fw-kbd-hint {
   color: rgba(255, 255, 255, 0.6);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
