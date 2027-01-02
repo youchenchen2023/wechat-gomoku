@@ -957,16 +957,32 @@
     return { changed: false };
   }
 
-  // Overcooked-style Throw! Toss held food in a parabolic arc over counters/dividers:
-  // - Partner with empty hands catches it mid-air!
-  // - Lands straight into compatible pot/pan/plate, or onto an empty counter/board/floor!
-  function performThrow(kc, chefColor, fromX, fromY, facingX, facingY) {
-    if (!kc || kc.roundStatus !== 'playing') return { changed: false };
-    const held = kc.held[chefColor];
-    if (!held) return { changed: false };
-    if (held.kind !== 'food') {
-      return { changed: false, notice: '锅和餐盘不能扔哦，放台子上递给搭档吧~' };
-    }
+  function canPotAcceptFood(pot, food) {
+    if (!pot || pot.kind !== 'pot' || !food || food.kind !== 'food') return false;
+    if (food.state !== 'chopped') return false;
+    const meta = INGREDIENTS[food.ingredient];
+    return Boolean(meta && meta.potCookable && pot.state !== 'burnt' && pot.ingredients.length < 2);
+  }
+
+  function canPanAcceptFood(pan, food) {
+    if (!pan || pan.kind !== 'pan' || !food || food.kind !== 'food') return false;
+    if (food.state !== 'chopped') return false;
+    const meta = INGREDIENTS[food.ingredient];
+    return Boolean(meta && meta.panCookable && pan.state === 'empty');
+  }
+
+  function canPlateAcceptFood(plate, food, allowedRecipeIds) {
+    if (!plate || plate.kind !== 'plate' || plate.dirty || !food || food.kind !== 'food') return false;
+    const fKey = toPlateItemKey(food);
+    return Boolean(fKey && canCombineIntoPlate(plate.contents, fKey, allowedRecipeIds));
+  }
+
+  // Pure read-only throw target resolver shared by both `predictThrowTarget` (live 2.5D aim lock UI)
+  // and `performThrow` (authoritative throw execution) so preview and actual landing always match!
+  function resolveThrowPlan(kc, chefColor, fromX, fromY, facingX, facingY) {
+    if (!kc || kc.roundStatus !== 'playing') return null;
+    const held = kc.held ? kc.held[chefColor] : null;
+    if (!held || held.kind !== 'food') return null;
 
     const parsed = parseLevelGrid(kc.levelIndex);
     const lvl = parsed.level;
@@ -975,107 +991,163 @@
     const len = Math.hypot(rawFx, rawFy);
     const nx = len > 0.001 ? rawFx / len : 0;
     const ny = len > 0.001 ? rawFy / len : 1;
-    const startX = Number.isFinite(fromX) ? fromX : (kc.chefs[chefColor]?.x ?? WORLD_W / 2);
-    const startY = Number.isFinite(fromY) ? fromY : (kc.chefs[chefColor]?.y ?? WORLD_H / 2);
+    const startX = Number.isFinite(fromX) ? fromX : (kc.chefs?.[chefColor]?.x ?? WORLD_W / 2);
+    const startY = Number.isFinite(fromY) ? fromY : (kc.chefs?.[chefColor]?.y ?? WORLD_H / 2);
 
-    const thrownSnapshot = cloneItem(held);
     const otherColor = chefColor === 1 ? 2 : 1;
     const otherChef = kc.chefs ? kc.chefs[otherColor] : null;
+    const otherHeld = kc.held ? kc.held[otherColor] : null;
 
-    // 1. Check mid-air catch by partner chef if partner has empty hands!
-    if (otherChef && !kc.held[otherColor]) {
-      for (let d = TILE * 0.8; d <= TILE * 3.2; d += 18) {
-        const px = startX + nx * d;
-        const py = startY + ny * d;
-        if (Math.hypot(px - otherChef.x, py - otherChef.y) <= TILE * 0.65) {
-          kc.held[otherColor] = held;
-          kc.held[chefColor] = null;
-          return {
-            changed: true,
-            effect: 'throw_catch',
-            item: thrownSnapshot,
-            fromX: startX,
-            fromY: startY,
-            toX: otherChef.x,
-            toY: otherChef.y,
-            catcherColor: otherColor,
-          };
-        }
+    // 1. PASS 1: Magnetic Aim-Lock onto compatible Pots, Pans, and Plates
+    //    (anywhere on stoves, counters, islands, racks, floor, OR held in partner's hands!)
+    //    plus empty-handed mid-air catch by partner!
+    const MAX_MAGNET_DIST = TILE * 5.8;
+    const MIN_MAGNET_DIST = TILE * 0.40;
+    const MAX_PERP = TILE * 0.90;
+    const MIN_COS = 0.76;
+
+    let bestMagnet = null;
+    const considerMagnet = (cand, maxDist, maxPerp, minCos, priorityBonus) => {
+      const dx = cand.toX - startX;
+      const dy = cand.toY - startY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < MIN_MAGNET_DIST || dist > maxDist) return;
+      const proj = dx * nx + dy * ny;
+      if (proj < MIN_MAGNET_DIST) return;
+      const perp = Math.abs(dx * -ny + dy * nx);
+      const cos = proj / dist;
+      if (perp > maxPerp || cos < minCos) return;
+      const score = perp * 2.1 + proj * 0.16 + priorityBonus;
+      if (!bestMagnet || score < bestMagnet.score) {
+        bestMagnet = { ...cand, score, locked: true };
       }
-    }
+    };
 
-    // Helper to try landing `held` on a given tile (col, row)
-    const tryLandOnTile = (col, row, allowFloor = true) => {
-      if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return null;
-      const cell = parsed.grid[row][col];
-      if (!cell) return null;
-      const key = tileKey(col, row);
-      const existing = kc.items[key] || null;
+    // 1A. Scan all items sitting on ANY station, counter, island, rack, or floor!
+    for (const [key, existing] of Object.entries(kc.items || {})) {
+      if (!existing) continue;
+      const [col, row] = key.split(',').map(Number);
+      if (!Number.isInteger(col) || !Number.isInteger(row)) continue;
       const tx = col * TILE + TILE / 2;
       const ty = HUD_TOP_H + row * TILE + TILE / 2;
 
-      // Slam dunk into Soup Pot!
-      if (cell.type === 'pot' && existing && existing.kind === 'pot' && held.state === 'chopped') {
-        const meta = INGREDIENTS[held.ingredient];
-        if (meta && meta.potCookable && existing.state !== 'burnt' && existing.ingredients.length < 2) {
-          existing.ingredients.push(held.ingredient);
-          if (existing.ingredients.length === 2) {
-            existing.state = 'cooking';
-            existing.cookSec = Math.min(existing.cookSec, POT_COOK_TIME * 0.25);
-          } else {
-            existing.state = 'filling';
+      if (canPotAcceptFood(existing, held)) {
+        considerMagnet(
+          { effect: 'throw_dunk', lockedKind: 'pot', col, row, toX: tx, toY: ty },
+          MAX_MAGNET_DIST,
+          MAX_PERP,
+          MIN_COS,
+          -14
+        );
+      } else if (canPanAcceptFood(existing, held)) {
+        considerMagnet(
+          { effect: 'throw_dunk', lockedKind: 'pan', col, row, toX: tx, toY: ty },
+          MAX_MAGNET_DIST,
+          MAX_PERP,
+          MIN_COS,
+          -14
+        );
+      } else if (canPlateAcceptFood(existing, held, lvl.recipes)) {
+        considerMagnet(
+          { effect: 'throw_plate', lockedKind: 'plate', col, row, toX: tx, toY: ty },
+          MAX_MAGNET_DIST,
+          MAX_PERP,
+          MIN_COS,
+          -12
+        );
+      }
+    }
+
+    // 1B. Check partner chef (holding compatible pot/pan/plate OR empty-handed mid-air catch!)
+    if (otherChef && Number.isFinite(otherChef.x) && Number.isFinite(otherChef.y)) {
+      if (canPotAcceptFood(otherHeld, held) || canPanAcceptFood(otherHeld, held)) {
+        considerMagnet(
+          {
+            effect: 'throw_dunk',
+            lockedKind: otherHeld.kind,
+            catcherColor: otherColor,
+            toX: otherChef.x,
+            toY: otherChef.y,
+          },
+          TILE * 5.2,
+          MAX_PERP,
+          MIN_COS,
+          -16
+        );
+      } else if (canPlateAcceptFood(otherHeld, held, lvl.recipes)) {
+        considerMagnet(
+          {
+            effect: 'throw_plate',
+            lockedKind: 'plate',
+            catcherColor: otherColor,
+            toX: otherChef.x,
+            toY: otherChef.y,
+          },
+          TILE * 5.2,
+          MAX_PERP,
+          MIN_COS,
+          -14
+        );
+      } else if (!otherHeld) {
+        considerMagnet(
+          {
+            effect: 'throw_catch',
+            lockedKind: 'partner',
+            catcherColor: otherColor,
+            toX: otherChef.x,
+            toY: otherChef.y,
+          },
+          TILE * 3.8,
+          TILE * 0.68,
+          0.84,
+          -8
+        );
+      }
+    }
+
+    if (bestMagnet) {
+      return { ...bestMagnet, startX, startY };
+    }
+
+    // 2. PASS 2: Raw choppable veggies/meat gently magnet-snap onto an empty Cutting Board in front!
+    if (held.state === 'raw' && INGREDIENTS[held.ingredient]?.choppable) {
+      let bestBoard = null;
+      for (let row = 0; row < GRID_ROWS; row++) {
+        for (let col = 0; col < GRID_COLS; col++) {
+          const cell = parsed.grid[row][col];
+          if (!cell || cell.type !== 'cutting') continue;
+          if (kc.items[tileKey(col, row)]) continue;
+          const tx = col * TILE + TILE / 2;
+          const ty = HUD_TOP_H + row * TILE + TILE / 2;
+          const dx = tx - startX;
+          const dy = ty - startY;
+          const dist = Math.hypot(dx, dy);
+          const proj = dx * nx + dy * ny;
+          if (proj < TILE * 0.5 || dist > TILE * 4.6) continue;
+          const perp = Math.abs(dx * -ny + dy * nx);
+          const cos = proj / dist;
+          if (perp > TILE * 0.72 || cos < 0.84) continue;
+          const score = perp * 2.0 + proj * 0.16;
+          if (!bestBoard || score < bestBoard.score) {
+            bestBoard = {
+              effect: 'throw_land',
+              lockedKind: 'cutting',
+              locked: true,
+              col,
+              row,
+              toX: tx,
+              toY: ty,
+              score,
+              startX,
+              startY,
+            };
           }
-          kc.held[chefColor] = null;
-          return { effect: 'throw_dunk', col, row, toX: tx, toY: ty };
         }
       }
+      if (bestBoard) return bestBoard;
+    }
 
-      // Slam dunk into Frying Pan!
-      if (cell.type === 'pan' && existing && existing.kind === 'pan' && held.state === 'chopped') {
-        const meta = INGREDIENTS[held.ingredient];
-        if (meta && meta.panCookable && existing.state === 'empty') {
-          existing.ingredient = held.ingredient;
-          existing.cookSec = 0;
-          existing.state = 'cooking';
-          kc.held[chefColor] = null;
-          return { effect: 'throw_dunk', col, row, toX: tx, toY: ty };
-        }
-      }
-
-      // Land directly onto compatible clean Plate!
-      if (existing && existing.kind === 'plate' && !existing.dirty) {
-        const fKey = toPlateItemKey(held);
-        if (fKey && canCombineIntoPlate(existing.contents, fKey, lvl.recipes)) {
-          existing.contents.push(fKey);
-          kc.held[chefColor] = null;
-          return { effect: 'throw_plate', col, row, toX: tx, toY: ty };
-        }
-      }
-
-      // Land on Trash bin -> toss straight into trash!
-      if (cell.type === 'trash') {
-        kc.held[chefColor] = null;
-        return { effect: 'throw_trash', col, row, toX: tx, toY: ty };
-      }
-
-      // Land on empty counter, cutting board, or plate rack
-      if ((cell.type === 'counter' || cell.type === 'cutting' || cell.type === 'plate_rack') && !existing) {
-        kc.items[key] = held;
-        kc.held[chefColor] = null;
-        return { effect: 'throw_land', col, row, toX: tx, toY: ty };
-      }
-
-      // Land on empty walkable floor tile (so food thrown over divider ALWAYS lands cleanly on partner's side!)
-      if (allowFloor && !cell.solid && !existing) {
-        kc.items[key] = held;
-        kc.held[chefColor] = null;
-        return { effect: 'throw_land', col, row, toX: tx, toY: ty };
-      }
-
-      return null;
-    };
-
-    // 2. Scan arc sample distances (prefers far cross-divider landing ~2.5-3.1 tiles, falling back smoothly inward)
+    // 3. PASS 3: Standard parabolic arc landing (trash, empty counter/board/rack, or open floor)
     const sampleDistances = [
       TILE * 3.1,
       TILE * 2.6,
@@ -1085,7 +1157,6 @@
       TILE * 0.75,
     ];
     const visited = new Set();
-    const candidates = [];
 
     for (const d of sampleDistances) {
       const px = startX + nx * d;
@@ -1096,46 +1167,118 @@
       const tk = tileKey(col, row);
       if (visited.has(tk)) continue;
       visited.add(tk);
-      candidates.push({ col, row });
-    }
 
-    // First pass: check priority interactive targets (pot/pan/plate) anywhere along the arc!
-    for (const { col, row } of candidates) {
       const cell = parsed.grid[row][col];
-      const existing = kc.items[tileKey(col, row)];
-      if (
-        cell.type === 'pot' ||
-        cell.type === 'pan' ||
-        (existing && existing.kind === 'plate')
-      ) {
-        const landed = tryLandOnTile(col, row, false);
-        if (landed) {
-          return {
-            changed: true,
-            item: thrownSnapshot,
-            fromX: startX,
-            fromY: startY,
-            ...landed,
-          };
+      if (!cell) continue;
+      const existing = kc.items[tk] || null;
+      const tx = col * TILE + TILE / 2;
+      const ty = HUD_TOP_H + row * TILE + TILE / 2;
+
+      if (cell.type === 'trash') {
+        return { effect: 'throw_trash', locked: false, col, row, toX: tx, toY: ty, startX, startY };
+      }
+      if ((cell.type === 'counter' || cell.type === 'cutting' || cell.type === 'plate_rack') && !existing) {
+        return { effect: 'throw_land', locked: false, col, row, toX: tx, toY: ty, startX, startY };
+      }
+      if (!cell.solid && !existing) {
+        return { effect: 'throw_land', locked: false, col, row, toX: tx, toY: ty, startX, startY };
+      }
+    }
+
+    return null;
+  }
+
+  function predictThrowTarget(kc, chefColor, fromX, fromY, facingX, facingY) {
+    return resolveThrowPlan(kc, chefColor, fromX, fromY, facingX, facingY);
+  }
+
+  // Overcooked-style Throw! Toss held food in a parabolic arc over counters/dividers:
+  // - Magnetic slam-dunk straight into any compatible pot, frying pan, or clean plate (even moved or held by partner!)
+  // - Partner with empty hands catches it mid-air!
+  // - Raw choppable food can toss cleanly onto an empty cutting board, counter, or open floor!
+  function performThrow(kc, chefColor, fromX, fromY, facingX, facingY) {
+    if (!kc || kc.roundStatus !== 'playing') return { changed: false };
+    const held = kc.held[chefColor];
+    if (!held) return { changed: false };
+    if (held.kind !== 'food') {
+      return { changed: false, notice: '锅和餐盘不能扔哦，放台子上或直接盛盘吧~' };
+    }
+
+    const plan = resolveThrowPlan(kc, chefColor, fromX, fromY, facingX, facingY);
+    if (!plan) {
+      if (held.state === 'raw' && INGREDIENTS[held.ingredient]?.choppable) {
+        return { changed: false, notice: '先在砧板上切好，就能直接扔进锅里或盘子里啦！' };
+      }
+      return { changed: false, notice: '前方没有空位可以接住哦，换个方向扔吧！' };
+    }
+
+    const thrownSnapshot = cloneItem(held);
+    const applyIntoContainer = (target) => {
+      if (target.kind === 'pot') {
+        target.ingredients.push(held.ingredient);
+        if (target.ingredients.length === 2) {
+          target.state = 'cooking';
+          target.cookSec = Math.min(target.cookSec, POT_COOK_TIME * 0.25);
+        } else {
+          target.state = 'filling';
         }
+      } else if (target.kind === 'pan') {
+        target.ingredient = held.ingredient;
+        target.cookSec = 0;
+        target.state = 'cooking';
+      } else if (target.kind === 'plate') {
+        const fKey = toPlateItemKey(held);
+        if (fKey) target.contents.push(fKey);
       }
+    };
+
+    if (plan.catcherColor) {
+      if (plan.effect === 'throw_catch') {
+        kc.held[plan.catcherColor] = held;
+      } else if (plan.effect === 'throw_dunk' || plan.effect === 'throw_plate') {
+        const partnerItem = kc.held[plan.catcherColor];
+        if (!partnerItem) return { changed: false };
+        applyIntoContainer(partnerItem);
+      }
+      kc.held[chefColor] = null;
+      return {
+        changed: true,
+        effect: plan.effect,
+        lockedKind: plan.lockedKind || null,
+        item: thrownSnapshot,
+        fromX: plan.startX,
+        fromY: plan.startY,
+        toX: plan.toX,
+        toY: plan.toY,
+        catcherColor: plan.catcherColor,
+      };
     }
 
-    // Second pass: land on furthest open counter / cutting board / floor along the arc!
-    for (const { col, row } of candidates) {
-      const landed = tryLandOnTile(col, row, true);
-      if (landed) {
-        return {
-          changed: true,
-          item: thrownSnapshot,
-          fromX: startX,
-          fromY: startY,
-          ...landed,
-        };
-      }
+    const key = tileKey(plan.col, plan.row);
+    if (plan.effect === 'throw_dunk' || plan.effect === 'throw_plate') {
+      const existing = kc.items[key];
+      if (!existing) return { changed: false };
+      applyIntoContainer(existing);
+      kc.held[chefColor] = null;
+    } else if (plan.effect === 'throw_trash') {
+      kc.held[chefColor] = null;
+    } else {
+      kc.items[key] = held;
+      kc.held[chefColor] = null;
     }
 
-    return { changed: false, notice: '前方没有空位可以接住哦，换个方向扔吧！' };
+    return {
+      changed: true,
+      effect: plan.effect,
+      lockedKind: plan.lockedKind || null,
+      col: plan.col,
+      row: plan.row,
+      item: thrownSnapshot,
+      fromX: plan.startX,
+      fromY: plan.startY,
+      toX: plan.toX,
+      toY: plan.toY,
+    };
   }
 
   // Advance kitchen simulation by dt seconds (called by server tick in 2P or client loop in solo)
@@ -1278,6 +1421,7 @@
     serializeKitchenState,
     performInteract,
     performWork,
+    predictThrowTarget,
     performThrow,
     stepKitchenSimulation,
   };

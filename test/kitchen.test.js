@@ -272,3 +272,60 @@ test('Level 3 Throw mechanic: toss over divider onto floor + pickup, mid-air par
   assert.equal(kc.items['6,0'].state, 'cooking');
   assert.equal(kc.items['6,0'].ingredient, 'meat');
 });
+
+test('Magnetic throw directly into pots (stove, counter, held) and plates (rack, counter, held)', () => {
+  // 1. Level 2: Long-range slightly off-angle throw from bottom cutting area (col 3, row 4) into top copper pot (2,0)!
+  const kc2 = KC.createInitialKitchenState(1);
+  kc2.chefs[1] = { x: 3 * KC.TILE + 12, y: KC.HUD_TOP_H + 4 * KC.TILE + 40, facingX: -0.18, facingY: -0.98 };
+  kc2.held[1] = { kind: 'food', ingredient: 'tomato', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const predPot = KC.predictThrowTarget(kc2, 1, kc2.chefs[1].x, kc2.chefs[1].y, -0.18, -0.98);
+  assert.equal(predPot.effect, 'throw_dunk');
+  assert.equal(predPot.col, 2);
+  assert.equal(predPot.row, 0);
+  const resPot = KC.performThrow(kc2, 1, kc2.chefs[1].x, kc2.chefs[1].y, -0.18, -0.98);
+  assert.equal(resPot.changed, true);
+  assert.equal(resPot.effect, 'throw_dunk');
+  assert.deepEqual(kc2.items['2,0'].ingredients, ['tomato']);
+
+  // 2. Move copper pot onto center counter island (5,2) -> throw 2nd chopped tomato into counter pot!
+  kc2.items['5,2'] = kc2.items['2,0'];
+  delete kc2.items['2,0'];
+  kc2.chefs[1] = { x: 5 * KC.TILE + 40, y: KC.HUD_TOP_H + 4 * KC.TILE + 40, facingX: 0, facingY: -1 };
+  kc2.held[1] = { kind: 'food', ingredient: 'tomato', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const resCounterPot = KC.performThrow(kc2, 1, kc2.chefs[1].x, kc2.chefs[1].y, 0, -1);
+  assert.equal(resCounterPot.changed, true);
+  assert.equal(resCounterPot.effect, 'throw_dunk');
+  assert.equal(kc2.items['5,2'].state, 'cooking');
+  assert.equal(kc2.items['5,2'].ingredients.length, 2);
+
+  // 3. Throw chopped onion straight into a copper pot HELD IN PARTNER'S HANDS!
+  kc2.chefs[1] = { x: 2 * KC.TILE + 40, y: KC.HUD_TOP_H + 3 * KC.TILE + 40, facingX: 1, facingY: 0 };
+  kc2.chefs[2] = { x: 6 * KC.TILE + 40, y: KC.HUD_TOP_H + 3 * KC.TILE + 40, facingX: -1, facingY: 0 };
+  kc2.held[2] = { kind: 'pot', ingredients: [], cookSec: 0, state: 'empty' };
+  kc2.held[1] = { kind: 'food', ingredient: 'onion', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const resPartnerPot = KC.performThrow(kc2, 1, kc2.chefs[1].x, kc2.chefs[1].y, 1, 0);
+  assert.equal(resPartnerPot.changed, true);
+  assert.equal(resPartnerPot.effect, 'throw_dunk');
+  assert.equal(resPartnerPot.catcherColor, 2);
+  assert.deepEqual(kc2.held[2].ingredients, ['onion']);
+
+  // 4. Level 1: Throw chopped tomato straight onto clean plate on rack (10,4) AND onto a plate HELD by partner!
+  const kc1 = KC.createInitialKitchenState(0);
+  kc1.chefs[1] = { x: 6 * KC.TILE + 40, y: KC.HUD_TOP_H + 4 * KC.TILE + 20, facingX: 1, facingY: 0.08 };
+  kc1.held[1] = { kind: 'food', ingredient: 'tomato', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const resRackPlate = KC.performThrow(kc1, 1, kc1.chefs[1].x, kc1.chefs[1].y, 1, 0.08);
+  assert.equal(resRackPlate.changed, true);
+  assert.equal(resRackPlate.effect, 'throw_plate');
+  assert.deepEqual(kc1.items['10,4'].contents, ['chopped:tomato']);
+
+  // Throw chopped lettuce onto partner's held plate!
+  kc1.chefs[1] = { x: 2 * KC.TILE + 40, y: KC.HUD_TOP_H + 2 * KC.TILE + 40, facingX: 1, facingY: 0 };
+  kc1.chefs[2] = { x: 7 * KC.TILE + 40, y: KC.HUD_TOP_H + 2 * KC.TILE + 40, facingX: -1, facingY: 0 };
+  kc1.held[2] = { kind: 'plate', contents: ['chopped:tomato'], dirty: false };
+  kc1.held[1] = { kind: 'food', ingredient: 'lettuce', state: 'chopped', chopSec: KC.CHOP_TIME };
+  const resPartnerPlate = KC.performThrow(kc1, 1, kc1.chefs[1].x, kc1.chefs[1].y, 1, 0);
+  assert.equal(resPartnerPlate.changed, true);
+  assert.equal(resPartnerPlate.effect, 'throw_plate');
+  assert.equal(resPartnerPlate.catcherColor, 2);
+  assert.ok(KC.matchRecipe(kc1.held[2].contents), 'Partner held plate should now be a complete Fresh Salad!');
+});

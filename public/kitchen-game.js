@@ -484,10 +484,31 @@
       return false;
     }
 
+    _predictControlledThrow(color) {
+      if (!this.state || this.state.roundStatus !== 'playing') return null;
+      const held = this.state.held ? this.state.held[color] : null;
+      if (!held || held.kind !== 'food') return null;
+      const chef = this.chefs[color];
+      if (!chef || typeof KC.predictThrowTarget !== 'function') return null;
+      // Keep chef positions fresh for accurate partner catch / partner held pot/plate prediction
+      const stateProxy = {
+        ...this.state,
+        chefs: {
+          1: { x: this.chefs[1].x, y: this.chefs[1].y, facingX: this.chefs[1].facingX, facingY: this.chefs[1].facingY },
+          2: { x: this.chefs[2].x, y: this.chefs[2].y, facingX: this.chefs[2].facingX, facingY: this.chefs[2].facingY },
+        },
+      };
+      return KC.predictThrowTarget(stateProxy, color, chef.x, chef.y, chef.facingX, chef.facingY);
+    }
+
     getActionButtonHint() {
       const color = this.getControlledColor();
       const held = this.state.held ? this.state.held[color] : null;
       if (held && held.kind === 'food') {
+        const pred = this._predictControlledThrow(color);
+        if (pred && pred.effect === 'throw_dunk') return { label: '扔进锅', isThrow: true };
+        if (pred && pred.effect === 'throw_plate') return { label: '扔进盘', isThrow: true };
+        if (pred && pred.effect === 'throw_catch') return { label: '传搭档', isThrow: true };
         return { label: '扔 菜', isThrow: true };
       }
       const chef = this.chefs[color];
@@ -599,8 +620,8 @@
         const rawTy = Number.isFinite(info.toY) ? info.toY : pos.y;
         const endCol = Math.floor(tx / TILE);
         const endRow = Math.floor((rawTy - HUD_TOP_H) / TILE);
-        const endSolid = Boolean(this.parsed.grid[endRow]?.[endCol]?.solid);
-        const ty = endSolid ? rawTy - COUNTER_LIFT : rawTy;
+        const endSolid = !info.catcherColor && Boolean(this.parsed.grid[endRow]?.[endCol]?.solid);
+        const ty = info.catcherColor ? rawTy - 10 : (endSolid ? rawTy - COUNTER_LIFT : rawTy);
         if (info.item) {
           this.flyingItems.push({
             item: info.item,
@@ -624,6 +645,8 @@
         } else if (kind === 'throw_plate') {
           this._spawnPopup(tx, ty - 24, '精准装盘!', '#7fe3ff');
           this._spawnParticles(tx, ty, '#7fe3ff', 12, 115);
+        } else if (kind === 'throw_land' && info.lockedKind === 'cutting') {
+          this._spawnPopup(tx, ty - 22, '上砧板!', '#a8f078');
         }
       }
     }
@@ -1597,35 +1620,90 @@
         drawables[i].draw();
       }
 
-      // 3. 3D Parabolic Throw Aim Trajectory Preview (flying high above counters!)
+      // 3. 3D Parabolic Throw Aim Trajectory Preview (with Magnetic Lock-On onto Pots, Pans & Plates!)
       const myHeld = this.state.held ? this.state.held[controlled] : null;
       if (myHeld && myHeld.kind === 'food' && this.state.roundStatus === 'playing') {
-        const rawFx = Number.isFinite(myChef.facingX) ? myChef.facingX : 0;
-        const rawFy = Number.isFinite(myChef.facingY) ? myChef.facingY : 0;
-        const fLen = Math.hypot(rawFx, rawFy);
-        const nx = fLen > 0.001 ? rawFx / fLen : 0;
-        const ny = fLen > 0.001 ? rawFy / fLen : 1;
+        const pred = this._predictControlledThrow(controlled);
         ctx.save();
-        for (let step = 1; step <= 4; step++) {
-          const d = step * 44;
-          const ax = myChef.x + nx * d;
-          const ayGround = myChef.y + ny * d;
-          const arcLift = Math.sin((step / 4.5) * Math.PI) * 28 + 10;
-          const ay = ayGround - arcLift;
-          if (ax < 12 || ax > WORLD_W - 12 || ayGround < ORDER_RAIL_H + 8 || ayGround > WORLD_H - 8) break;
-          // Subtle shadow dot below
-          ctx.fillStyle = 'rgba(42, 24, 12, 0.22)';
+        if (pred && pred.locked) {
+          const isDunk = pred.effect === 'throw_dunk';
+          const isPlate = pred.effect === 'throw_plate';
+          const isCatch = pred.effect === 'throw_catch';
+          const endSolid = !pred.catcherColor && Number.isInteger(pred.row) && Boolean(this.parsed.grid[pred.row]?.[pred.col]?.solid);
+          const destX = pred.toX;
+          const destY = pred.catcherColor ? pred.toY - 12 : (endSolid ? pred.toY - COUNTER_LIFT : pred.toY);
+          const arcColor = isDunk ? '#ffd43b' : isPlate ? '#5ce1ff' : isCatch ? '#7bf1a8' : '#a8f078';
+          const badgeText = isDunk ? '进锅!' : isPlate ? '进盘!' : isCatch ? '接住!' : '砧板';
+
+          const steps = 6;
+          for (let i = 1; i <= steps; i++) {
+            const u = i / (steps + 1);
+            const ax = myChef.x + (destX - myChef.x) * u;
+            const ayGround = myChef.y + (pred.toY - myChef.y) * u;
+            const ayBase = (myChef.y - 12) + (destY - (myChef.y - 12)) * u;
+            const arcLift = Math.sin(u * Math.PI) * 52;
+            const ay = ayBase - arcLift;
+
+            ctx.fillStyle = 'rgba(42, 24, 12, 0.20)';
+            ctx.beginPath();
+            ctx.ellipse(ax, ayGround + 4, 3.6, 1.8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = arcColor;
+            ctx.beginPath();
+            ctx.arc(ax, ay, 4.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(32, 18, 8, 0.65)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+
+          // Pulsing magnetic lock ring right on the target pot / pan / plate!
+          const pulse = 1 + Math.sin(t * 9) * 0.10;
+          ctx.strokeStyle = arcColor;
+          ctx.lineWidth = 2.8;
           ctx.beginPath();
-          ctx.ellipse(ax, ayGround + 4, 3.8, 2.0, 0, 0, Math.PI * 2);
-          ctx.fill();
-          // Glowing purple arc dot
-          ctx.fillStyle = 'rgba(186, 104, 255, 0.80)';
-          ctx.beginPath();
-          ctx.arc(ax, ay, 4.4 - step * 0.45, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-          ctx.lineWidth = 1.2;
+          ctx.ellipse(destX, destY, 24 * pulse, 15.5 * pulse, 0, 0, Math.PI * 2);
           ctx.stroke();
+
+          // Crisp floating lock tag ("进锅!" / "进盘!" / "接住!")
+          ctx.font = 'bold 11px sans-serif';
+          const tw = ctx.measureText(badgeText).width + 10;
+          ctx.fillStyle = 'rgba(22, 14, 8, 0.84)';
+          fillRoundRect(ctx, destX - tw / 2, destY - 34, tw, 16, 8);
+          ctx.fill();
+          ctx.strokeStyle = arcColor;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+          ctx.fillStyle = arcColor;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(badgeText, destX, destY - 26);
+        } else {
+          const rawFx = Number.isFinite(myChef.facingX) ? myChef.facingX : 0;
+          const rawFy = Number.isFinite(myChef.facingY) ? myChef.facingY : 0;
+          const fLen = Math.hypot(rawFx, rawFy);
+          const nx = fLen > 0.001 ? rawFx / fLen : 0;
+          const ny = fLen > 0.001 ? rawFy / fLen : 1;
+          for (let step = 1; step <= 4; step++) {
+            const d = step * 44;
+            const ax = myChef.x + nx * d;
+            const ayGround = myChef.y + ny * d;
+            const arcLift = Math.sin((step / 4.5) * Math.PI) * 28 + 10;
+            const ay = ayGround - arcLift;
+            if (ax < 12 || ax > WORLD_W - 12 || ayGround < ORDER_RAIL_H + 8 || ayGround > WORLD_H - 8) break;
+            ctx.fillStyle = 'rgba(42, 24, 12, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(ax, ayGround + 4, 3.8, 2.0, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(186, 104, 255, 0.80)';
+            ctx.beginPath();
+            ctx.arc(ax, ay, 4.4 - step * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
