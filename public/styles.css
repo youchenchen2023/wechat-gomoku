@@ -1085,8 +1085,121 @@ body {
   color: #ffffff;
 }
 
-.fw-immersive-only {
+.fw-immersive-only,
+.fw-desktop-only {
   display: none;
+}
+
+/* Custom Touch Layout Editor Bar & Draggable/Scalable Controls */
+.arcade-layout-bar {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 960;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 14px;
+  max-width: calc(100% - 20px);
+  border-radius: 14px;
+  background: rgba(24, 30, 24, 0.92);
+  border: 1.5px solid rgba(240, 185, 60, 0.65);
+  color: #fff6e5;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(8px);
+}
+
+.pad-edit-tip {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffe082;
+  white-space: nowrap;
+}
+
+.pad-scale-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pad-scale-title {
+  font-size: 12.5px;
+  color: #d8d0c0;
+}
+
+.pad-step-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pad-scale-slider {
+  width: 110px;
+  accent-color: #f0a824;
+  cursor: pointer;
+}
+
+.pad-scale-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  min-width: 38px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pad-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fw-touch-pad,
+.kc-touch-pad {
+  position: relative;
+  z-index: 925;
+  overflow: visible;
+}
+
+.fw-dpad,
+.kc-joy-base {
+  transform: translate(var(--pad-lx, 0px), var(--pad-ly, 0px)) scale(var(--pad-scale, 1));
+  transform-origin: bottom left;
+}
+
+#btn-fw-jump,
+.kc-action-btns {
+  transform: translate(var(--pad-rx, 0px), var(--pad-ry, 0px)) scale(var(--pad-scale, 1));
+  transform-origin: bottom right;
+}
+
+/* Visual highlight when dragging/resizing controls */
+.room-view.pad-edit-mode .fw-dpad,
+.room-view.pad-edit-mode .kc-joy-base,
+.room-view.pad-edit-mode #btn-fw-jump,
+.room-view.pad-edit-mode .kc-action-btns {
+  outline: 2.5px dashed #ffd43b;
+  outline-offset: 6px;
+  cursor: grab;
+  box-shadow: 0 0 0 4px rgba(255, 212, 59, 0.22);
+}
+
+.room-view.pad-edit-mode .fw-dpad:active,
+.room-view.pad-edit-mode .kc-joy-base:active,
+.room-view.pad-edit-mode #btn-fw-jump:active,
+.room-view.pad-edit-mode .kc-action-btns:active {
+  cursor: grabbing;
 }
 
 /* Animated Firewater Level-Clear Celebration Overlay */
@@ -1407,12 +1520,12 @@ body {
 /* ==================== MINI OVERCOOKED VIRTUAL JOYSTICK & ACTIONS ==================== */
 .kc-touch-pad {
   width: 100%;
-  max-width: 780px;
+  max-width: 1480px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 4px 2px 2px;
+  padding: 4px 4px 2px;
   flex-shrink: 0;
   user-select: none;
   -webkit-user-select: none;
@@ -2079,13 +2192,124 @@ body {
   color: var(--ink-muted);
 }
 
+/* Hide keyboard shortcut captions on touch screens (iPad / phones) */
+@media (pointer: coarse), (hover: none) {
+  .fw-kbd-hint {
+    display: none;
+  }
+}
+
+/* Tablet & Large Screen generous default arcade touch controls (e.g. iPad portrait & landscape) */
+@media (min-width: 720px) and (min-height: 540px) {
+  .fw-mini-lvl {
+    min-width: 36px;
+    height: 34px;
+    font-size: 14.5px;
+    border-radius: 9px;
+  }
+
+  .fw-fs-btn {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13.5px;
+    border-radius: 9px;
+  }
+
+  .fw-level-title {
+    font-size: 15px;
+  }
+
+  .fw-gems-counter {
+    font-size: 14px;
+  }
+
+  /* Bigger, comfy Nintendo-Switch-like controls for Mini Overcooked on tablets */
+  .kc-touch-pad {
+    padding: 8px 16px 4px;
+  }
+
+  .kc-joy-base {
+    width: 132px;
+    height: 132px;
+  }
+
+  .kc-joy-ring {
+    width: 80px;
+    height: 80px;
+  }
+
+  .kc-joy-knob {
+    width: 56px;
+    height: 56px;
+  }
+
+  .kc-action-btns {
+    gap: 16px;
+  }
+
+  .kc-act-btn {
+    width: 92px;
+    height: 92px;
+    font-size: 19px;
+  }
+
+  /* Bigger, comfy controls for Fireboy & Watergirl on tablets */
+  .fw-touch-pad {
+    padding: 8px 16px 4px;
+  }
+
+  .fw-dpad {
+    gap: 16px;
+  }
+
+  .fw-pad-btn {
+    min-width: 96px;
+    height: 78px;
+    font-size: 26px;
+    border-radius: 18px;
+  }
+
+  .fw-jump-btn {
+    min-width: 130px;
+    font-size: 21px;
+  }
+
+  .room-view.fw-immersive .kc-touch-pad,
+  .room-view.fw-immersive .fw-touch-pad {
+    bottom: 22px;
+    left: 26px;
+    right: 26px;
+  }
+
+  .room-view.fw-immersive .kc-joy-base {
+    width: 144px;
+    height: 144px;
+  }
+
+  .room-view.fw-immersive .kc-joy-knob {
+    width: 62px;
+    height: 62px;
+  }
+
+  .room-view.fw-immersive .kc-act-btn {
+    width: 100px;
+    height: 100px;
+    font-size: 21px;
+  }
+
+  .room-view.fw-immersive .fw-pad-btn {
+    min-width: 108px;
+    height: 86px;
+  }
+}
+
 /* Wide screen / Desktop two-column layout: maximize board height */
 @media (min-width: 860px) and (min-height: 540px) {
   .room-view {
-    max-width: 1180px;
-    padding: 14px 20px;
+    max-width: 1280px;
+    padding: 12px 18px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 310px;
+    grid-template-columns: minmax(0, 1fr) 290px;
     grid-template-rows: auto auto auto 1fr auto;
     grid-template-areas:
       "board topbar"
@@ -2093,8 +2317,43 @@ body {
       "board self"
       "board ."
       "board actions";
-    gap: 12px 22px;
+    gap: 12px 20px;
     align-items: stretch;
+  }
+
+  /* Slimmer sidebar for arcade co-op games so canvas & tablet controls have more room */
+  .room-view.firewater-room {
+    max-width: 1440px;
+    grid-template-columns: minmax(0, 1fr) 244px;
+    gap: 10px 16px;
+  }
+
+  .room-view.firewater-room .fw-desktop-only {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* One-tap collapsible right sidebar on tablet / desktop! */
+  .room-view.firewater-room.sidebar-hidden {
+    max-width: 100%;
+    width: 100vw;
+    padding: 8px 16px 10px;
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr;
+    grid-template-areas: "board";
+    gap: 0;
+  }
+
+  .room-view.firewater-room.sidebar-hidden .room-topbar,
+  .room-view.firewater-room.sidebar-hidden #opponent-card,
+  .room-view.firewater-room.sidebar-hidden #self-card,
+  .room-view.firewater-room.sidebar-hidden .action-bar {
+    display: none;
+  }
+
+  .room-view.firewater-room.sidebar-hidden .fw-immersive-only {
+    display: inline-flex;
+    align-items: center;
   }
 
   .board-stage {

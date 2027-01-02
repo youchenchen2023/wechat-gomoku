@@ -139,9 +139,10 @@
         let reservedHeight = isImmersive ? 0 : 2;
         if (!isImmersive) {
           for (const child of stage.children) {
-            if (child !== parent && !child.classList.contains('hidden')) {
-              reservedHeight += child.offsetHeight + 8;
-            }
+            if (child === parent || child.classList.contains('hidden')) continue;
+            const pos = global.getComputedStyle ? global.getComputedStyle(child).position : 'static';
+            if (pos === 'absolute' || pos === 'fixed') continue;
+            reservedHeight += child.offsetHeight + 8;
           }
         }
 

@@ -173,8 +173,19 @@
     fwHudLevels: document.getElementById('fw-hud-levels'),
     btnFwHudRestart: document.getElementById('btn-fw-hud-restart'),
     btnFwBgm: document.getElementById('btn-fw-bgm'),
+    btnFwLayout: document.getElementById('btn-fw-layout'),
+    btnFwSidebar: document.getElementById('btn-fw-sidebar'),
     btnFwLandscape: document.getElementById('btn-fw-landscape'),
     btnFwFullscreen: document.getElementById('btn-fw-fullscreen'),
+    arcadeLayoutBar: document.getElementById('arcade-layout-bar'),
+    btnPadSmaller: document.getElementById('btn-pad-smaller'),
+    padScaleSlider: document.getElementById('pad-scale-slider'),
+    btnPadLarger: document.getElementById('btn-pad-larger'),
+    padScaleLabel: document.getElementById('pad-scale-label'),
+    btnPadReset: document.getElementById('btn-pad-reset'),
+    btnPadDone: document.getElementById('btn-pad-done'),
+    fwDpad: document.querySelector('#fw-touch-pad .fw-dpad'),
+    kcActionBtns: document.querySelector('#kc-touch-pad .kc-action-btns'),
     btnFwSoloTry: document.getElementById('btn-fw-solo-try'),
     fwClearOverlay: document.getElementById('fw-clear-overlay'),
     fwClearMedal: document.getElementById('fw-clear-medal'),
@@ -290,6 +301,14 @@
     kcSoloBestStars: {},
     fwFullscreen: false,
     fwLandscapeRot: false,
+    sidebarHidden: (() => {
+      try {
+        return global.localStorage.getItem('gomoku_arcade_hide_sidebar') === '1';
+      } catch {
+        return false;
+      }
+    })(),
+    padEditMode: false,
     confirmMode: loadConfirmMode(),
     showNumbers: false,
     showForbidden: true,
@@ -1220,6 +1239,9 @@
     if (state.fwFullscreen) {
       setFirewaterFullscreen(false);
     }
+    if (state.padEditMode) {
+      setPadEditMode(false);
+    }
     state.roomId = null;
     state.playerId = null;
     state.playerToken = null;
@@ -1303,6 +1325,14 @@
     // Switch visible canvas & board frame mode
     el.roomView.classList.toggle('firewater-room', arcadeMode);
     el.roomView.classList.toggle('kitchen-room', kcMode);
+    el.roomView.classList.toggle('sidebar-hidden', arcadeMode && state.sidebarHidden);
+    if (el.btnFwSidebar) {
+      el.btnFwSidebar.classList.toggle('active', state.sidebarHidden);
+      el.btnFwSidebar.textContent = state.sidebarHidden ? '显示侧栏' : '隐藏侧栏';
+    }
+    if (arcadeMode) {
+      applySavedPadLayout();
+    }
     el.boardFrame.classList.toggle('xiangqi-frame', xiangqiMode);
     el.boardFrame.classList.toggle('firewater-frame', arcadeMode);
     el.boardFrame.classList.toggle('kitchen-frame', kcMode);
@@ -2315,6 +2345,7 @@
   function bindHoldButton(btn, action) {
     const activePointers = new Set();
     const press = (e) => {
+      if (state.padEditMode) return;
       e.preventDefault();
       sound.unlock();
       if (btn.setPointerCapture && e.pointerId !== undefined) {
@@ -2392,8 +2423,208 @@
     kitchenGame.clearInputs();
   });
 
+  // ==================== CUSTOM TOUCH LAYOUT (RESIZE + DRAG) & SIDEBAR TOGGLE ====================
+  const DEFAULT_PAD_LAYOUT = { scale: 1.0, lx: 0, ly: 0, rx: 0, ry: 0 };
+
+  function padStorageKey(gt = getRoomGameType()) {
+    return `gomoku_pad_layout_${gt === 'kitchen' ? 'kitchen' : 'firewater'}`;
+  }
+
+  function loadPadLayout(gt = getRoomGameType()) {
+    try {
+      const raw = global.localStorage.getItem(padStorageKey(gt));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          scale: Math.max(0.7, Math.min(1.75, Number(parsed.scale) || 1.0)),
+          lx: Number(parsed.lx) || 0,
+          ly: Number(parsed.ly) || 0,
+          rx: Number(parsed.rx) || 0,
+          ry: Number(parsed.ry) || 0,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { ...DEFAULT_PAD_LAYOUT };
+  }
+
+  function savePadLayout(layout, gt = getRoomGameType()) {
+    try {
+      global.localStorage.setItem(padStorageKey(gt), JSON.stringify(layout));
+    } catch {
+      // ignore
+    }
+  }
+
+  let currentPadLayout = { ...DEFAULT_PAD_LAYOUT };
+
+  function applyPadLayoutVars(layout) {
+    currentPadLayout = { ...layout };
+    const targets = [el.fwTouchPad, el.kcTouchPad].filter(Boolean);
+    for (const pad of targets) {
+      pad.style.setProperty('--pad-scale', String(layout.scale));
+      pad.style.setProperty('--pad-lx', `${Math.round(layout.lx)}px`);
+      pad.style.setProperty('--pad-ly', `${Math.round(layout.ly)}px`);
+      pad.style.setProperty('--pad-rx', `${Math.round(layout.rx)}px`);
+      pad.style.setProperty('--pad-ry', `${Math.round(layout.ry)}px`);
+    }
+    const pct = Math.round(layout.scale * 100);
+    if (el.padScaleSlider) el.padScaleSlider.value = String(pct);
+    if (el.padScaleLabel) el.padScaleLabel.textContent = `${pct}%`;
+  }
+
+  function applySavedPadLayout() {
+    applyPadLayoutVars(loadPadLayout());
+  }
+
+  function setPadEditMode(enabled) {
+    const next = Boolean(enabled) && isArcadeRoom();
+    state.padEditMode = next;
+    el.roomView.classList.toggle('pad-edit-mode', next);
+    if (el.arcadeLayoutBar) el.arcadeLayoutBar.classList.toggle('hidden', !next);
+    if (el.btnFwLayout) el.btnFwLayout.classList.toggle('active', next);
+    if (next) {
+      firewaterGame.clearInputs();
+      kitchenGame.clearInputs();
+      applySavedPadLayout();
+    }
+  }
+
+  function updatePadScalePercent(pct) {
+    const clamped = Math.max(70, Math.min(175, Math.round(Number(pct) || 100)));
+    const next = { ...currentPadLayout, scale: clamped / 100 };
+    applyPadLayoutVars(next);
+    savePadLayout(next);
+  }
+
+  function bindDraggablePadGroup(container, side) {
+    if (!container) return;
+    let dragId = null;
+    let startClientX = 0;
+    let startClientY = 0;
+    let startOx = 0;
+    let startOy = 0;
+
+    container.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!state.padEditMode) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        dragId = e.pointerId;
+        startClientX = e.clientX;
+        startClientY = e.clientY;
+        startOx = side === 'left' ? currentPadLayout.lx : currentPadLayout.rx;
+        startOy = side === 'left' ? currentPadLayout.ly : currentPadLayout.ry;
+        if (container.setPointerCapture) {
+          try {
+            container.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        }
+      },
+      { capture: true }
+    );
+
+    container.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!state.padEditMode || dragId !== e.pointerId) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const rawDx = e.clientX - startClientX;
+        const rawDy = e.clientY - startClientY;
+        // Account for 90deg CW rotated landscape mode seamlessly!
+        const dx = state.fwLandscapeRot ? rawDy : rawDx;
+        const dy = state.fwLandscapeRot ? -rawDx : rawDy;
+
+        const maxX = Math.max(260, global.innerWidth * 0.45);
+        const maxY = Math.max(260, global.innerHeight * 0.72);
+        const nx = Math.max(-maxX, Math.min(maxX, startOx + dx));
+        const ny = Math.max(-maxY, Math.min(120, startOy + dy));
+
+        const next = { ...currentPadLayout };
+        if (side === 'left') {
+          next.lx = nx;
+          next.ly = ny;
+        } else {
+          next.rx = nx;
+          next.ry = ny;
+        }
+        applyPadLayoutVars(next);
+      },
+      { capture: true }
+    );
+
+    const endDrag = (e) => {
+      if (dragId === null || (e && e.pointerId !== undefined && dragId !== e.pointerId)) return;
+      dragId = null;
+      savePadLayout(currentPadLayout);
+    };
+    container.addEventListener('pointerup', endDrag, { capture: true });
+    container.addEventListener('pointercancel', endDrag, { capture: true });
+    container.addEventListener('lostpointercapture', endDrag, { capture: true });
+  }
+
+  bindDraggablePadGroup(el.kcJoyBase, 'left');
+  bindDraggablePadGroup(el.kcActionBtns, 'right');
+  bindDraggablePadGroup(el.fwDpad, 'left');
+  bindDraggablePadGroup(el.btnFwJump, 'right');
+
+  if (el.btnFwLayout) {
+    el.btnFwLayout.addEventListener('click', () => {
+      setPadEditMode(!state.padEditMode);
+    });
+  }
+  if (el.padScaleSlider) {
+    el.padScaleSlider.addEventListener('input', () => {
+      updatePadScalePercent(el.padScaleSlider.value);
+    });
+  }
+  if (el.btnPadSmaller) {
+    el.btnPadSmaller.addEventListener('click', () => {
+      updatePadScalePercent(Math.round(currentPadLayout.scale * 100) - 10);
+    });
+  }
+  if (el.btnPadLarger) {
+    el.btnPadLarger.addEventListener('click', () => {
+      updatePadScalePercent(Math.round(currentPadLayout.scale * 100) + 10);
+    });
+  }
+  if (el.btnPadReset) {
+    el.btnPadReset.addEventListener('click', () => {
+      const def = { ...DEFAULT_PAD_LAYOUT };
+      applyPadLayoutVars(def);
+      savePadLayout(def);
+      showToast('按键大小和位置已恢复默认');
+    });
+  }
+  if (el.btnPadDone) {
+    el.btnPadDone.addEventListener('click', () => {
+      savePadLayout(currentPadLayout);
+      setPadEditMode(false);
+      showToast('按键布局已保存！');
+    });
+  }
+
+  if (el.btnFwSidebar) {
+    el.btnFwSidebar.addEventListener('click', () => {
+      state.sidebarHidden = !state.sidebarHidden;
+      try {
+        global.localStorage.setItem('gomoku_arcade_hide_sidebar', state.sidebarHidden ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      renderRoom();
+      requestAnimationFrame(() => resizeActiveBoard());
+      setTimeout(() => resizeActiveBoard(), 100);
+    });
+  }
+
   // ==================== MINI OVERCOOKED (KITCHEN) CONTROLS ====================
-  // Smooth 360-degree virtual joystick with automatic 90deg CW inverse rotation support!
+  // Smooth 360-degree virtual joystick with automatic 90deg CW inverse rotation & custom scale support!
   let joyPointerId = null;
   function updateJoystickFromEvent(e) {
     const rect = el.kcJoyBase.getBoundingClientRect();
@@ -2405,14 +2636,15 @@
     const lx = state.fwLandscapeRot ? rawDy : rawDx;
     const ly = state.fwLandscapeRot ? -rawDx : rawDy;
 
-    const maxR = Math.max(24, Math.min(rect.width, rect.height) * 0.34);
+    const screenMaxR = Math.max(24, Math.min(rect.width, rect.height) * 0.34);
+    const localMaxR = Math.max(20, Math.min(el.kcJoyBase.clientWidth, el.kcJoyBase.clientHeight) * 0.34);
     const dist = Math.hypot(lx, ly);
-    const clamped = Math.min(dist, maxR);
-    const nx = dist > 2 ? (lx / dist) * (clamped / maxR) : 0;
-    const ny = dist > 2 ? (ly / dist) * (clamped / maxR) : 0;
+    const clamped = Math.min(dist, screenMaxR);
+    const nx = dist > 3 ? (lx / dist) * (clamped / screenMaxR) : 0;
+    const ny = dist > 3 ? (ly / dist) * (clamped / screenMaxR) : 0;
 
     kitchenGame.setJoystick(nx, ny);
-    el.kcJoyKnob.style.transform = `translate(${(nx * maxR).toFixed(1)}px, ${(ny * maxR).toFixed(1)}px)`;
+    el.kcJoyKnob.style.transform = `translate(${(nx * localMaxR).toFixed(1)}px, ${(ny * localMaxR).toFixed(1)}px)`;
   }
 
   function resetJoystick() {
@@ -2422,6 +2654,7 @@
   }
 
   el.kcJoyBase.addEventListener('pointerdown', (e) => {
+    if (state.padEditMode) return;
     e.preventDefault();
     sound.unlock();
     joyPointerId = e.pointerId;
@@ -2436,7 +2669,7 @@
   });
 
   el.kcJoyBase.addEventListener('pointermove', (e) => {
-    if (joyPointerId !== e.pointerId) return;
+    if (state.padEditMode || joyPointerId !== e.pointerId) return;
     e.preventDefault();
     updateJoystickFromEvent(e);
   });
@@ -2448,6 +2681,7 @@
   el.kcJoyBase.addEventListener('lostpointercapture', resetJoystick);
 
   el.btnKcInteract.addEventListener('pointerdown', (e) => {
+    if (state.padEditMode) return;
     e.preventDefault();
     sound.unlock();
     el.btnKcInteract.classList.add('pressed');
@@ -2458,6 +2692,7 @@
   el.btnKcInteract.addEventListener('pointercancel', () => el.btnKcInteract.classList.remove('pressed'));
 
   el.btnKcWork.addEventListener('pointerdown', (e) => {
+    if (state.padEditMode) return;
     e.preventDefault();
     sound.unlock();
     el.btnKcWork.classList.add('pressed');

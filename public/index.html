@@ -341,12 +341,34 @@
             <button id="btn-fw-bgm" class="fw-fs-btn active" type="button" title="背景音乐开关">
               🎵
             </button>
+            <button id="btn-fw-layout" class="fw-fs-btn" type="button" title="自定义按键大小与拖动位置">
+              按键
+            </button>
+            <button id="btn-fw-sidebar" class="fw-fs-btn fw-desktop-only" type="button" title="隐藏或显示右侧栏">
+              隐藏侧栏
+            </button>
             <button id="btn-fw-landscape" class="fw-fs-btn" type="button" title="切换横屏游玩">
               横屏
             </button>
             <button id="btn-fw-fullscreen" class="fw-fs-btn" type="button" title="切换全屏游玩">
               全屏
             </button>
+          </div>
+        </div>
+
+        <!-- Custom Touch Controls Size & Drag Editor Bar -->
+        <div id="arcade-layout-bar" class="arcade-layout-bar hidden">
+          <span class="pad-edit-tip">✋ 按住摇杆或按键自由拖动</span>
+          <div class="pad-scale-ctrl">
+            <span class="pad-scale-title">大小</span>
+            <button id="btn-pad-smaller" class="pad-step-btn" type="button" aria-label="缩小按键">−</button>
+            <input id="pad-scale-slider" class="pad-scale-slider" type="range" min="70" max="175" step="5" value="100" />
+            <button id="btn-pad-larger" class="pad-step-btn" type="button" aria-label="放大按键">＋</button>
+            <span id="pad-scale-label" class="pad-scale-val">100%</span>
+          </div>
+          <div class="pad-edit-actions">
+            <button id="btn-pad-reset" class="fw-fs-btn" type="button">重置</button>
+            <button id="btn-pad-done" class="fw-fs-btn active" type="button">完成</button>
           </div>
         </div>
 
