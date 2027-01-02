@@ -20,11 +20,11 @@
     LEVELS,
   } = KC;
 
-  const CHEF_SPEED = 248;
-  const DASH_SPEED = 560;
+  const CHEF_SPEED = 270;
+  const DASH_SPEED = 590;
   const DASH_DURATION = 0.16;
   const DASH_COOLDOWN = 0.85;
-  const CHEF_RADIUS = 20;
+  const CHEF_RADIUS = 23;
   const SYNC_INTERVAL_MS = 45;
 
   function formatTime(sec) {
@@ -687,12 +687,14 @@
 
       if (this.state.roundStatus !== 'playing') return;
 
-      // Ambient steam particles on active pots/pans
+      // Ambient steam particles on active pots/pans sitting on stoves (soft cozy steam if hot off-stove)
       for (const [key, item] of Object.entries(this.state.items)) {
         if (!item) continue;
         if ((item.kind === 'pot' || item.kind === 'pan') && (item.state === 'cooking' || item.state === 'cooked' || item.state === 'burnt')) {
-          if (Math.random() < dt * (item.state === 'burnt' ? 10 : 5)) {
-            const [c, r] = key.split(',').map(Number);
+          const [c, r] = key.split(',').map(Number);
+          const cell = this.parsed.grid[r]?.[c];
+          const onStove = Boolean(cell && (cell.type === 'pot' || cell.type === 'pan'));
+          if (Math.random() < dt * (item.state === 'burnt' ? 9 : onStove ? 5 : 2)) {
             const pos = this._tileCenter(c, r);
             this.particles.push({
               x: pos.x + (Math.random() - 0.5) * 18,
@@ -700,7 +702,7 @@
               vx: (Math.random() - 0.5) * 14,
               vy: -55 - Math.random() * 35,
               r: 3 + Math.random() * 3,
-              color: item.state === 'burnt' ? '#3d3d3d' : (item.cookSec >= BURN_WARN_TIME ? '#ff8a5b' : 'rgba(255,255,255,0.75)'),
+              color: item.state === 'burnt' ? '#3d3d3d' : (onStove && item.cookSec >= BURN_WARN_TIME ? '#ff8a5b' : 'rgba(255,255,255,0.75)'),
               life: 0.55,
               maxLife: 0.55,
             });
@@ -1091,10 +1093,10 @@
 
     _drawOrderRail(ctx, t) {
       const orders = this.state.orders || [];
-      const cardW = 152;
+      const cardW = 144;
       const cardH = 72;
-      const gap = 10;
-      const startX = 14;
+      const gap = 8;
+      const startX = 12;
 
       orders.slice(0, 4).forEach((ord, idx) => {
         const rec = RECIPES[ord.recipeId];
@@ -1157,10 +1159,10 @@
       });
 
       // Right Side: Score + Star Progress + Countdown Clock
-      const rightBoxX = WORLD_W - 282;
+      const rightBoxX = WORLD_W - 252;
       ctx.save();
       ctx.fillStyle = 'rgba(20, 12, 7, 0.55)';
-      fillRoundRect(ctx, rightBoxX, 10, 268, 68, 10);
+      fillRoundRect(ctx, rightBoxX, 10, 240, 68, 10);
       ctx.fill();
       ctx.strokeStyle = 'rgba(235, 195, 118, 0.35)';
       ctx.lineWidth = 1.5;
@@ -1170,35 +1172,35 @@
       const lvl = LEVELS[this.levelIndex] || LEVELS[0];
       const stars = KC.computeStars(this.state.score, this.levelIndex);
       ctx.fillStyle = '#ffe082';
-      ctx.font = 'bold 22px sans-serif';
+      ctx.font = 'bold 21px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(`${this.state.score} 分`, rightBoxX + 14, 17);
+      ctx.fillText(`${this.state.score} 分`, rightBoxX + 12, 16);
 
       // 3 little live stars
       for (let s = 0; s < 3; s++) {
         ctx.fillStyle = s < stars ? '#ffd43b' : 'rgba(255,255,255,0.22)';
-        ctx.font = 'bold 16px sans-serif';
-        ctx.fillText('★', rightBoxX + 14 + s * 20, 47);
+        ctx.font = 'bold 15px sans-serif';
+        ctx.fillText('★', rightBoxX + 12 + s * 18, 47);
       }
       ctx.fillStyle = '#d4c3a3';
       ctx.font = '11px sans-serif';
-      ctx.fillText(`三星:${lvl.starTargets[2]}`, rightBoxX + 78, 51);
+      ctx.fillText(`三星:${lvl.starTargets[2]}`, rightBoxX + 70, 50);
 
       // Combo badge if >= 2
       if (this.state.combo >= 2) {
         ctx.fillStyle = '#ff7b54';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(`🔥${this.state.combo}连击`, rightBoxX + 104, 22);
+        ctx.fillText(`🔥${this.state.combo}连击`, rightBoxX + 90, 21);
       }
 
       // Big Countdown Clock
       const lowTime = this.state.timeLeft <= 20;
       ctx.fillStyle = lowTime ? (Math.sin(t * 10) > 0 ? '#ff6b57' : '#ffd166') : '#fff6e5';
-      ctx.font = 'bold 26px ui-monospace, monospace';
+      ctx.font = 'bold 25px ui-monospace, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(formatTime(this.state.timeLeft), rightBoxX + 254, 44);
+      ctx.fillText(formatTime(this.state.timeLeft), rightBoxX + 228, 44);
       ctx.restore();
     }
 
@@ -1664,12 +1666,24 @@
 
       // Held item carried out in front of chef!
       if (heldItem) {
-        const hx = (chef.facingX || 0) * 22;
-        const hy = (chef.facingY || 0) * 18 + 2;
+        const hx = (chef.facingX || 0) * 24;
+        const hy = (chef.facingY || 0) * 20 + 2;
         if (heldItem.kind === 'plate') {
-          this._drawPlate(ctx, heldItem, hx, hy, 0.85);
+          this._drawPlate(ctx, heldItem, hx, hy, 0.9);
         } else if (heldItem.kind === 'food') {
-          this._drawIngredientArt(ctx, heldItem.ingredient, heldItem.state, hx, hy, 0.85);
+          this._drawIngredientArt(ctx, heldItem.ingredient, heldItem.state, hx, hy, 0.92);
+        } else if (heldItem.kind === 'pot') {
+          ctx.save();
+          ctx.translate(hx, hy);
+          ctx.scale(0.84, 0.84);
+          this._drawPot(ctx, heldItem, 0, 0, t);
+          ctx.restore();
+        } else if (heldItem.kind === 'pan') {
+          ctx.save();
+          ctx.translate(hx, hy);
+          ctx.scale(0.84, 0.84);
+          this._drawPan(ctx, heldItem, 0, 0, t);
+          ctx.restore();
         }
       }
 

@@ -13,15 +13,15 @@ function findTile(grid, char) {
   return null;
 }
 
-test('All 4 Kitchen levels have valid 15x8 layouts, reachable spawns, stations, and recipe crates', () => {
+test('All 4 Kitchen levels have valid 11x6 layouts, reachable spawns, stations, and recipe crates', () => {
   assert.equal(KC.LEVELS.length, 4);
 
   for (let i = 0; i < KC.LEVELS.length; i++) {
     const lvl = KC.LEVELS[i];
     const parsed = KC.parseLevelGrid(i);
-    assert.equal(lvl.layout.length, KC.GRID_ROWS, `Level ${lvl.id} has 8 rows`);
+    assert.equal(lvl.layout.length, KC.GRID_ROWS, `Level ${lvl.id} has 6 rows`);
     for (const row of lvl.layout) {
-      assert.equal(row.length, KC.GRID_COLS, `Level ${lvl.id} row has 15 cols`);
+      assert.equal(row.length, KC.GRID_COLS, `Level ${lvl.id} row has 11 cols`);
     }
 
     // Spawns sit on walkable floor tiles
@@ -121,12 +121,13 @@ test('Level 1 salad chop, plate combination, serving score/combo, and plate retu
   assert.equal(kc.plateReturnQueue.length, 0);
 });
 
-test('Level 2 soup pot cooks, warns before burning, burns, and supports quick-clear', () => {
+test('Level 2 soup pot cooks, can be picked up off stove to stop burning, poured onto plate, and dumped in trash', () => {
   const kc = KC.createInitialKitchenState(1, [0]);
   const parsed = KC.parseLevelGrid(1);
   const pot = findTile(parsed.grid, 'P');
   const rack = findTile(parsed.grid, 'R');
   const serve = findTile(parsed.grid, 'S');
+  const trash = findTile(parsed.grid, 'X');
 
   // Load 2 chopped tomatoes into pot
   kc.held[1] = { kind: 'food', ingredient: 'tomato', state: 'chopped', chopSec: KC.CHOP_TIME };
@@ -142,23 +143,41 @@ test('Level 2 soup pot cooks, warns before burning, burns, and supports quick-cl
   assert.equal(potItem.state, 'cooked');
   assert.ok(sim.events.some((e) => e.kind === 'cook_done'));
 
-  // Scoop into plate & serve tomato_soup
+  // Chef 1 PICKS UP the whole Soup Pot off the stove!
+  const pickPot = KC.performInteract(kc, 1, pot.col, pot.row);
+  assert.equal(pickPot.changed, true);
+  assert.equal(kc.held[1].kind, 'pot');
+  assert.equal(kc.items[KC.tileKey(pot.col, pot.row)], undefined);
+
+  // Off the stove, advancing 20s does NOT burn the held pot!
+  KC.stepKitchenSimulation(kc, 20);
+  assert.equal(kc.held[1].state, 'cooked');
+
+  // Pour soup directly from HELD pot onto clean plate sitting on plate rack!
+  const poured = KC.performInteract(kc, 1, rack.col, rack.row);
+  assert.equal(poured.changed, true);
+  assert.equal(kc.held[1].state, 'empty');
+  assert.equal(KC.matchRecipe(kc.items[KC.tileKey(rack.col, rack.row)].contents).id, 'tomato_soup');
+
+  // Chef 2 picks up soup plate & serves!
   KC.performInteract(kc, 2, rack.col, rack.row);
-  KC.performInteract(kc, 2, pot.col, pot.row);
-  assert.equal(KC.matchRecipe(kc.held[2].contents).id, 'tomato_soup');
   const served = KC.performInteract(kc, 2, serve.col, serve.row);
   assert.equal(served.effect, 'serve_ok');
 
-  // Also verify burning + quick-clear with empty hands
+  // Put pot back onto empty stove, burn a batch, pick up burnt pot & dump into trash bin!
+  const putBack = KC.performInteract(kc, 1, pot.col, pot.row);
+  assert.equal(putBack.changed, true);
   kc.held[1] = { kind: 'food', ingredient: 'onion', state: 'chopped', chopSec: KC.CHOP_TIME };
   KC.performInteract(kc, 1, pot.col, pot.row);
   kc.held[1] = { kind: 'food', ingredient: 'onion', state: 'chopped', chopSec: KC.CHOP_TIME };
   KC.performInteract(kc, 1, pot.col, pot.row);
   KC.stepKitchenSimulation(kc, KC.BURN_FAIL_TIME + 0.5);
-  assert.equal(potItem.state, 'burnt');
-  const cleared = KC.performInteract(kc, 1, pot.col, pot.row);
+  assert.equal(kc.items[KC.tileKey(pot.col, pot.row)].state, 'burnt');
+  KC.performInteract(kc, 1, pot.col, pot.row); // pick up burnt pot
+  assert.equal(kc.held[1].state, 'burnt');
+  const cleared = KC.performInteract(kc, 1, trash.col, trash.row); // dump in trash bin!
   assert.equal(cleared.effect, 'trash');
-  assert.equal(potItem.state, 'empty');
+  assert.equal(kc.held[1].state, 'empty');
 });
 
 test('Level 3 split kitchen pass-through burger co-op & Level 4 dirty plate wash sink work', () => {
@@ -171,7 +190,7 @@ test('Level 3 split kitchen pass-through burger co-op & Level 4 dirty plate wash
   const bun = findTile(p3.grid, 'B');
   const rack = findTile(p3.grid, 'R');
   const serve = findTile(p3.grid, 'S');
-  const passCounter = { col: 7, row: 2 };
+  const passCounter = { col: 5, row: 2 };
 
   // Chef 1 preps meat & places on middle pass-through counter
   KC.performInteract(kc3, 1, meat.col, meat.row);
@@ -216,17 +235,17 @@ test('Level 3 split kitchen pass-through burger co-op & Level 4 dirty plate wash
 
 test('Level 3 Throw mechanic: toss over divider onto floor + pickup, mid-air partner catch, and pan slam-dunk', () => {
   const kc = KC.createInitialKitchenState(2);
-  // Position Chef 1 on left side at col 6, row 3 facing right toward divider col 7
-  kc.chefs[1] = { x: 6 * KC.TILE + 32, y: KC.HUD_TOP_H + 3 * KC.TILE + 32, facingX: 1, facingY: 0 };
-  // Position Chef 2 far away at col 12, row 5
-  kc.chefs[2] = { x: 12 * KC.TILE + 32, y: KC.HUD_TOP_H + 5 * KC.TILE + 32, facingX: -1, facingY: 0 };
+  // Position Chef 1 on left side at col 4, row 2 facing right toward divider col 5
+  kc.chefs[1] = { x: 4 * KC.TILE + 40, y: KC.HUD_TOP_H + 2 * KC.TILE + 40, facingX: 1, facingY: 0 };
+  // Position Chef 2 far away at col 9, row 4
+  kc.chefs[2] = { x: 9 * KC.TILE + 40, y: KC.HUD_TOP_H + 4 * KC.TILE + 40, facingX: -1, facingY: 0 };
 
-  // 1. Throw chopped tomato RIGHT OVER col 7 divider -> lands cleanly on right side floor (col 9, row 3)!
+  // 1. Throw chopped tomato RIGHT OVER col 5 divider -> lands cleanly on right side floor (col 7, row 2)!
   kc.held[1] = { kind: 'food', ingredient: 'tomato', state: 'chopped', chopSec: KC.CHOP_TIME };
   const toss1 = KC.performThrow(kc, 1, kc.chefs[1].x, kc.chefs[1].y, 1, 0);
   assert.equal(toss1.changed, true);
   assert.equal(toss1.effect, 'throw_land');
-  assert.ok(toss1.col > 7, 'thrown food must clear col 7 divider onto right side');
+  assert.ok(toss1.col > 5, 'thrown food must clear col 5 divider onto right side');
   assert.equal(kc.held[1], null);
   assert.equal(kc.items[KC.tileKey(toss1.col, toss1.row)].ingredient, 'tomato');
 
@@ -236,20 +255,20 @@ test('Level 3 Throw mechanic: toss over divider onto floor + pickup, mid-air par
   assert.equal(kc.held[2].ingredient, 'tomato');
   kc.held[2] = null;
 
-  // 2. Mid-air partner catch! Put Chef 2 empty-handed on right side at col 9, row 3
-  kc.chefs[2] = { x: 9 * KC.TILE + 32, y: KC.HUD_TOP_H + 3 * KC.TILE + 32, facingX: -1, facingY: 0 };
+  // 2. Mid-air partner catch! Put Chef 2 empty-handed on right side at col 7, row 2
+  kc.chefs[2] = { x: 7 * KC.TILE + 40, y: KC.HUD_TOP_H + 2 * KC.TILE + 40, facingX: -1, facingY: 0 };
   kc.held[1] = { kind: 'food', ingredient: 'lettuce', state: 'chopped', chopSec: KC.CHOP_TIME };
   const caught = KC.performThrow(kc, 1, kc.chefs[1].x, kc.chefs[1].y, 1, 0);
   assert.equal(caught.changed, true);
   assert.equal(caught.effect, 'throw_catch');
   assert.equal(kc.held[2].ingredient, 'lettuce');
 
-  // 3. Slam dunk chopped meat straight into Frying Pan at (9,0)!
-  kc.chefs[2] = { x: 9 * KC.TILE + 32, y: KC.HUD_TOP_H + 2 * KC.TILE + 32, facingX: 0, facingY: -1 };
+  // 3. Slam dunk chopped meat straight into Frying Pan at (6,0)!
+  kc.chefs[2] = { x: 6 * KC.TILE + 40, y: KC.HUD_TOP_H + 2 * KC.TILE + 40, facingX: 0, facingY: -1 };
   kc.held[2] = { kind: 'food', ingredient: 'meat', state: 'chopped', chopSec: KC.CHOP_TIME };
   const dunk = KC.performThrow(kc, 2, kc.chefs[2].x, kc.chefs[2].y, 0, -1);
   assert.equal(dunk.changed, true);
   assert.equal(dunk.effect, 'throw_dunk');
-  assert.equal(kc.items['9,0'].state, 'cooking');
-  assert.equal(kc.items['9,0'].ingredient, 'meat');
+  assert.equal(kc.items['6,0'].state, 'cooking');
+  assert.equal(kc.items['6,0'].ingredient, 'meat');
 });

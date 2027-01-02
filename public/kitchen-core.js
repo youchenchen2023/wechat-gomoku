@@ -1,12 +1,12 @@
 'use strict';
 
 (function attachKitchenCore(global) {
-  const WORLD_W = 960;
-  const WORLD_H = 600;
-  const HUD_TOP_H = 88; // Top hanging order ticket rail inside 960x600 canvas
-  const GRID_COLS = 15;
-  const GRID_ROWS = 8;
-  const TILE = 64; // 15*64 = 960, 8*64 = 512, 88 + 512 = 600 exact!
+  const WORLD_W = 880;
+  const HUD_TOP_H = 88; // Top hanging order ticket rail inside canvas
+  const GRID_COLS = 11;
+  const GRID_ROWS = 6;
+  const TILE = 80; // 11*80 = 880, 6*80 = 480, 88 + 480 = 568 (cozy compact Overcooked scale!)
+  const WORLD_H = HUD_TOP_H + GRID_ROWS * TILE; // 568
 
   // Timing constants (seconds)
   const CHOP_TIME = 1.15;
@@ -153,7 +153,7 @@
     return true;
   }
 
-  // Tile Legend for ASCII kitchen layouts (15 cols x 8 rows):
+  // Tile Legend for compact 11 cols x 6 rows kitchen layouts:
   // '.' = walkable floor
   // '#' = plain wooden counter (can place/pass any item)
   // 'C' = cutting board
@@ -183,20 +183,18 @@
       orderIntervalSec: 14,
       initialPlates: 3,
       layout: [
-        '###T#C###C#L###',
-        '#.............#',
-        '#..1.......2..S',
-        '#.....###.....S',
-        '#.....###.....#',
-        '#.............R',
-        '#.............#',
-        '###X#######R###',
+        '##T#C#C#L##',
+        '#.........#',
+        '#.1..#..2.S',
+        '#....#....S',
+        '#.........R',
+        '##X#####R##',
       ],
     },
     {
       id: 2,
       name: '暖心浓汤屋',
-      subtitle: '切好番茄和洋葱下铜锅熬煮，留意火候别煮糊啦！',
+      subtitle: '切菜下铜锅熬煮，可整锅端起防烧糊并直接盛盘！',
       durationSec: 155,
       starTargets: [75, 145, 220],
       recipes: ['tomato_soup', 'onion_soup', 'duo_soup'],
@@ -204,20 +202,18 @@
       orderIntervalSec: 15,
       initialPlates: 3,
       layout: [
-        '###P###P#######',
-        '#.............#',
-        'T..1.......2..S',
-        '#....#####....S',
-        'O.............#',
-        '#.............R',
-        '#.............#',
-        '###X#C###C#R###',
+        '##P##P#####',
+        'T.........#',
+        '#.1.###.2.S',
+        'O.........S',
+        '#.........R',
+        '##X#C#C#R##',
       ],
     },
     {
       id: 3,
       name: '默契传菜岛',
-      subtitle: '经典左右分边！红帽切菜递中台，蓝帽煎肉装汉堡出餐！',
+      subtitle: '紧凑左右分边！红帽切菜可放中台或直接抛菜，蓝帽煎肉出堡！',
       durationSec: 165,
       starTargets: [90, 165, 245],
       recipes: ['classic_burger', 'fresh_burger', 'deluxe_burger'],
@@ -225,20 +221,18 @@
       orderIntervalSec: 16,
       initialPlates: 3,
       layout: [
-        '###M#C###F###F#',
-        'T......#......B',
-        '#..1...#...2..S',
-        'L......#......S',
-        '#......#......#',
-        'C......#......R',
-        '#......#......#',
-        '###X#######R#X#',
+        '##M#C#F##F#',
+        'T....#....B',
+        '#.1..#..2.S',
+        'L....#....S',
+        'C....#....R',
+        '##X####R#X#',
       ],
     },
     {
       id: 4,
       name: '星级海鲜坊',
-      subtitle: '煮锅、煎锅、洗碗池全开！联手挑战满汉三星主厨！',
+      subtitle: '煮锅、煎锅、洗碗池全开！端锅抛菜联手挑战满汉三星！',
       durationSec: 180,
       starTargets: [105, 190, 280],
       recipes: ['shrimp_soup', 'seared_shrimp', 'tomato_soup', 'garden_salad'],
@@ -246,14 +240,12 @@
       orderIntervalSec: 15,
       initialPlates: 3,
       layout: [
-        '###P#P###F#F###',
-        'T.............H',
-        '#..1.......2..S',
-        'L....#####....S',
-        '#.............#',
-        '#.............R',
-        '#.............W',
-        '###X#C###C#W###',
+        '##P#P#F#F##',
+        'T.........H',
+        '#.1.###.2.S',
+        'L.........S',
+        '#.........R',
+        '##X#C#C#WR#',
       ],
     },
   ];
@@ -487,13 +479,13 @@
 
   // Find target tile right in front of chef
   function getFacingTile(x, y, facingX, facingY) {
-    const fx = facingX || 0;
-    const fy = facingY || 0;
-    const len = Math.hypot(fx, fy) || 1;
-    const nx = fx / len;
-    const ny = fy / len;
-    const probeX = x + nx * 42;
-    const probeY = y + ny * 42;
+    const rawFx = Number.isFinite(facingX) ? facingX : 0;
+    const rawFy = Number.isFinite(facingY) ? facingY : 0;
+    const len = Math.hypot(rawFx, rawFy);
+    const nx = len > 0.001 ? rawFx / len : 0;
+    const ny = len > 0.001 ? rawFy / len : 1;
+    const probeX = x + nx * (TILE * 0.65);
+    const probeY = y + ny * (TILE * 0.65);
     const col = Math.floor(probeX / TILE);
     const row = Math.floor((probeY - HUD_TOP_H) / TILE);
     if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return null;
@@ -671,8 +663,21 @@
       return { changed: false };
     }
 
-    // 5. SOUP POT STATION (铜锅)
-    if (cell.type === 'pot' && stationItem && stationItem.kind === 'pot') {
+    // 5. EMPTY STOVE BURNER (only accepts placing a Pot or Pan back onto the burner!)
+    if ((cell.type === 'pot' || cell.type === 'pan') && !stationItem) {
+      if (held && (held.kind === 'pot' || held.kind === 'pan')) {
+        kc.items[key] = held;
+        kc.held[chefColor] = null;
+        const sizzling =
+          (held.kind === 'pot' && (held.state === 'cooking' || held.state === 'cooked')) ||
+          (held.kind === 'pan' && (held.state === 'cooking' || held.state === 'cooked'));
+        return { changed: true, effect: sizzling ? 'sizzle' : 'drop', col, row };
+      }
+      return { changed: false };
+    }
+
+    // 6. TILE HOLDING A SOUP POT (works on stove OR on any counter! Empty hands picks up the pot!)
+    if (stationItem && stationItem.kind === 'pot') {
       // Drop chopped pot-cookable food into pot (capacity 2)
       if (held && held.kind === 'food' && held.state === 'chopped') {
         const meta = INGREDIENTS[held.ingredient];
@@ -706,18 +711,17 @@
           return { changed: true, effect: 'pickup', col, row };
         }
       }
-      // Dump burnt soup directly by interacting with empty hands (couple-friendly quick clear!)
-      if (!held && stationItem.state === 'burnt') {
-        stationItem.ingredients = [];
-        stationItem.cookSec = 0;
-        stationItem.state = 'empty';
-        return { changed: true, effect: 'trash', col, row };
+      // Empty hands -> pick up the whole Soup Pot off stove or counter!
+      if (!held) {
+        kc.held[chefColor] = stationItem;
+        delete kc.items[key];
+        return { changed: true, effect: 'pickup', col, row };
       }
       return { changed: false };
     }
 
-    // 6. FRYING PAN STATION (煎锅)
-    if (cell.type === 'pan' && stationItem && stationItem.kind === 'pan') {
+    // 7. TILE HOLDING A FRYING PAN (works on stove OR on any counter! Empty hands picks up the pan!)
+    if (stationItem && stationItem.kind === 'pan') {
       // Put chopped pan-cookable ingredient (meat / shrimp) into empty pan
       if (held && held.kind === 'food' && held.state === 'chopped') {
         const meta = INGREDIENTS[held.ingredient];
@@ -740,30 +744,95 @@
           return { changed: true, effect: 'pickup', col, row };
         }
       }
-      // Pick up cooked patty/shrimp with empty hands (so you can carry it to a plate!)
-      if (!held && stationItem.state === 'cooked' && stationItem.ingredient) {
-        kc.held[chefColor] = {
-          kind: 'food',
-          ingredient: stationItem.ingredient,
-          state: 'cooked',
-          chopSec: CHOP_TIME,
-        };
-        stationItem.ingredient = null;
-        stationItem.cookSec = 0;
-        stationItem.state = 'empty';
+      // Empty hands -> pick up the whole Frying Pan off stove or counter!
+      if (!held) {
+        kc.held[chefColor] = stationItem;
+        delete kc.items[key];
         return { changed: true, effect: 'pickup', col, row };
-      }
-      // Quick-clear burnt pan with empty hands
-      if (!held && stationItem.state === 'burnt') {
-        stationItem.ingredient = null;
-        stationItem.cookSec = 0;
-        stationItem.state = 'empty';
-        return { changed: true, effect: 'trash', col, row };
       }
       return { changed: false };
     }
 
-    // 7. CUTTING BOARD, COUNTER, OR PLATE RACK
+    // 8. HOLDING A POT OR PAN facing a plate or chopped food on counter/board!
+    if (held && held.kind === 'pot') {
+      // Pour cooked soup from held pot directly onto clean empty plate on counter!
+      if (
+        stationItem &&
+        stationItem.kind === 'plate' &&
+        !stationItem.dirty &&
+        stationItem.contents.length === 0 &&
+        held.state === 'cooked' &&
+        held.ingredients.length === 2
+      ) {
+        const sk = soupKeyFromIngredients(held.ingredients);
+        if (canCombineIntoPlate(stationItem.contents, sk, lvl.recipes)) {
+          stationItem.contents.push(sk);
+          held.ingredients = [];
+          held.cookSec = 0;
+          held.state = 'empty';
+          return { changed: true, effect: 'drop', col, row };
+        }
+      }
+      // Scoop chopped pot-cookable food off counter/board into held pot!
+      if (
+        stationItem &&
+        stationItem.kind === 'food' &&
+        stationItem.state === 'chopped' &&
+        held.state !== 'burnt' &&
+        held.ingredients.length < 2
+      ) {
+        const meta = INGREDIENTS[stationItem.ingredient];
+        if (meta && meta.potCookable) {
+          held.ingredients.push(stationItem.ingredient);
+          if (held.ingredients.length === 2) {
+            held.state = 'cooking';
+            held.cookSec = Math.min(held.cookSec, POT_COOK_TIME * 0.25);
+          } else {
+            held.state = 'filling';
+          }
+          delete kc.items[key];
+          return { changed: true, effect: 'pickup', col, row };
+        }
+      }
+    }
+
+    if (held && held.kind === 'pan') {
+      // Slide cooked patty/shrimp from held pan directly onto compatible clean plate on counter!
+      if (
+        stationItem &&
+        stationItem.kind === 'plate' &&
+        !stationItem.dirty &&
+        held.state === 'cooked' &&
+        held.ingredient
+      ) {
+        const foodKey = `cooked:${held.ingredient}`;
+        if (canCombineIntoPlate(stationItem.contents, foodKey, lvl.recipes)) {
+          stationItem.contents.push(foodKey);
+          held.ingredient = null;
+          held.cookSec = 0;
+          held.state = 'empty';
+          return { changed: true, effect: 'drop', col, row };
+        }
+      }
+      // Scoop chopped meat/shrimp off counter/board into empty held pan!
+      if (
+        stationItem &&
+        stationItem.kind === 'food' &&
+        stationItem.state === 'chopped' &&
+        held.state === 'empty'
+      ) {
+        const meta = INGREDIENTS[stationItem.ingredient];
+        if (meta && meta.panCookable) {
+          held.ingredient = stationItem.ingredient;
+          held.cookSec = 0;
+          held.state = 'cooking';
+          delete kc.items[key];
+          return { changed: true, effect: 'pickup', col, row };
+        }
+      }
+    }
+
+    // 9. CUTTING BOARD, COUNTER, OR PLATE RACK
     // Case A: Combining held food onto a plate sitting on the counter/cutting board
     if (held && held.kind === 'food' && stationItem && stationItem.kind === 'plate' && !stationItem.dirty) {
       const fKey = toPlateItemKey(held);
@@ -896,7 +965,7 @@
     const held = kc.held[chefColor];
     if (!held) return { changed: false };
     if (held.kind !== 'food') {
-      return { changed: false, notice: '餐盘不能直接扔哦，放台子上递给搭档吧~' };
+      return { changed: false, notice: '锅和餐盘不能扔哦，放台子上递给搭档吧~' };
     }
 
     const parsed = parseLevelGrid(kc.levelIndex);
@@ -915,10 +984,10 @@
 
     // 1. Check mid-air catch by partner chef if partner has empty hands!
     if (otherChef && !kc.held[otherColor]) {
-      for (let d = 56; d <= 235; d += 18) {
+      for (let d = TILE * 0.8; d <= TILE * 3.2; d += 18) {
         const px = startX + nx * d;
         const py = startY + ny * d;
-        if (Math.hypot(px - otherChef.x, py - otherChef.y) <= 44) {
+        if (Math.hypot(px - otherChef.x, py - otherChef.y) <= TILE * 0.65) {
           kc.held[otherColor] = held;
           kc.held[chefColor] = null;
           return {
@@ -1006,8 +1075,15 @@
       return null;
     };
 
-    // 2. Scan arc sample distances (prefers far cross-divider landing ~2.5-3.4 tiles, falling back smoothly inward)
-    const sampleDistances = [212, 180, 148, 116, 84, 56];
+    // 2. Scan arc sample distances (prefers far cross-divider landing ~2.5-3.1 tiles, falling back smoothly inward)
+    const sampleDistances = [
+      TILE * 3.1,
+      TILE * 2.6,
+      TILE * 2.1,
+      TILE * 1.6,
+      TILE * 1.15,
+      TILE * 0.75,
+    ];
     const visited = new Set();
     const candidates = [];
 
@@ -1072,9 +1148,15 @@
     // 1. Countdown clock
     kc.timeLeft = Math.max(0, kc.timeLeft - dt);
 
-    // 2. Advance pots & pans cooking
+    // 2. Advance pots & pans cooking ONLY while sitting on a stove burner ('pot' or 'pan' tile)!
+    // Picking up a pot/pan or setting it on a counter immediately pauses cooking & prevents burning!
     for (const [key, item] of Object.entries(kc.items)) {
       if (!item) continue;
+      const [colStr, rowStr] = key.split(',');
+      const cell = parsed.grid[Number(rowStr)]?.[Number(colStr)];
+      const onStove = Boolean(cell && (cell.type === 'pot' || cell.type === 'pan'));
+      if (!onStove) continue;
+
       if (item.kind === 'pot' && (item.state === 'cooking' || item.state === 'cooked')) {
         const prevState = item.state;
         const prevWarn = item.cookSec >= BURN_WARN_TIME;

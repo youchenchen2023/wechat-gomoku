@@ -637,26 +637,26 @@ test('Mini Overcooked (Kitchen) co-op lifecycle: position relay, chop/plate/serv
     assert.equal(peerPos.color, 1);
     assert.equal(peerPos.x, 224);
 
-    // 3. Chef 1 grabs tomato at (3,0), drops on cutting board (5,0), chops it!
-    c1.send({ type: 'kc_interact', col: 3, row: 0, x: 224, y: 184 });
+    // 3. Chef 1 grabs tomato at (2,0), drops on cutting board (4,0), chops it!
+    c1.send({ type: 'kc_interact', col: 2, row: 0, x: 200, y: 208 });
     const grabEvt = await c1.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
     await c2.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
     assert.equal(grabEvt.kitchen.held[1].ingredient, 'tomato');
 
-    c1.send({ type: 'kc_interact', col: 5, row: 0, x: 352, y: 184 });
+    c1.send({ type: 'kc_interact', col: 4, row: 0, x: 360, y: 208 });
     await c1.next((m) => m.type === 'kc_event' && m.kind === 'drop');
     await c2.next((m) => m.type === 'kc_event' && m.kind === 'drop');
 
-    c1.send({ type: 'kc_work', col: 5, row: 0, x: 352, y: 184 });
+    c1.send({ type: 'kc_work', col: 4, row: 0, x: 360, y: 208 });
     const chop1 = await c1.next((m) => m.type === 'kc_event' && (m.kind === 'chop' || m.kind === 'chop_done'));
     await c2.next((m) => m.type === 'kc_event' && (m.kind === 'chop' || m.kind === 'chop_done'));
-    assert.ok(chop1.kitchen.items['5,0'].chopSec > 0);
+    assert.ok(chop1.kitchen.items['4,0'].chopSec > 0);
 
     // 3.5 Chef 1 grabs another tomato & throws it across kitchen via kc_throw!
-    c1.send({ type: 'kc_interact', col: 3, row: 0, x: 224, y: 184 });
+    c1.send({ type: 'kc_interact', col: 2, row: 0, x: 200, y: 208 });
     await c1.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
     await c2.next((m) => m.type === 'kc_event' && m.kind === 'pickup');
-    c1.send({ type: 'kc_throw', x: 224, y: 248, facingX: 1, facingY: 0 });
+    c1.send({ type: 'kc_throw', x: 200, y: 208, facingX: 1, facingY: 0 });
     const thrown = await c1.next((m) => m.type === 'kc_event' && m.kind.startsWith('throw_'));
     await c2.next((m) => m.type === 'kc_event' && m.kind.startsWith('throw_'));
     assert.equal(thrown.kitchen.held[1], null);
